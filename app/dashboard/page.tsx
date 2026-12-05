@@ -49,19 +49,18 @@ type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] 
 type CareAlert = {
   id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
 };
-type DashboardView = "inicio" | "manutencoes" | "pecas" | "garagem" | "comunidade";
 const dashboardTabs = [
-  { id: "inicio", icon: "⌂", label: "Início", desktop: "Visão geral" },
-  { id: "manutencoes", icon: "⌁", label: "Serviços", desktop: "Serviços" },
-  { id: "pecas", icon: "◇", label: "Peças", desktop: "Peças salvas" },
-  { id: "garagem", icon: "▧", label: "Garagem", desktop: "Minha garagem" },
   { id: "comunidade", icon: "☷", label: "Comunidade", desktop: "Comunidade" },
+  { id: "pecas", icon: "◇", label: "Peças", desktop: "Peças salvas" },
+  { id: "manutencoes", icon: "⌁", label: "Serviços", desktop: "Serviços" },
+  { id: "garagem", icon: "▧", label: "Garagem", desktop: "Minha garagem" },
 ] as const;
+type DashboardView = typeof dashboardTabs[number]["id"];
+const defaultView = dashboardTabs[0].id;
 const dashboardTitles: Record<DashboardView, string> = {
-  inicio: "Olá! Vamos cuidar do seu carro?",
   manutencoes: "Seu plano de cuidados",
   pecas: "Sua lista de peças",
-  garagem: "Tudo sobre o seu carro",
+  garagem: "Minha garagem",
   comunidade: "Comunidade",
 };
 type OilLookupView = MotulOilLookup | { status: "loading" | "unsaved" | "incomplete"; message: string };
@@ -101,12 +100,12 @@ function focusDashboardDestination(id: string) {
   if (!destination) return;
   destination.focus({ preventScroll: true });
   if (id === "titulo-do-painel") window.scrollTo({ top: 0, behavior: "instant" });
-  else destination.scrollIntoView({ block: id === "alertas-servicos" ? "start" : "center" });
+  else destination.scrollIntoView({ block: id === "alertas-servicos" || id === "dados-veiculo" ? "start" : "center" });
 }
 
 export default function DashboardPage() {
   const [data,setData] = useState<DashboardData>(emptyData);
-  const [view,setView] = useState<DashboardView>("inicio");
+  const [view,setView] = useState<DashboardView>(defaultView);
   const pendingDestination = useRef("");
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
@@ -150,25 +149,25 @@ export default function DashboardPage() {
   useEffect(()=>{ reload(); },[]);
 
   useEffect(() => {
-    if (loading) return;
     const params = new URLSearchParams(location.search);
-    const tab = params.get("view");
+    const requestedView = params.get("view");
+    const tab = requestedView === "inicio" ? "garagem" : dashboardTabs.find(item => item.id === requestedView)?.id;
     const service = params.get("service");
-    if (tab === "alertas" || tab === "manutencoes") {
-      pendingDestination.current = service ? "servico-" + service : tab === "alertas" ? "alertas-servicos" : "titulo-do-painel";
+    if (requestedView === "alertas" || tab === "manutencoes") {
+      pendingDestination.current = service ? "servico-" + service : requestedView === "alertas" ? "alertas-servicos" : "titulo-do-painel";
       setView("manutencoes");
-    } else if (tab === "garagem") {
-      pendingDestination.current = location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
-      setView("garagem");
+    } else if (tab) {
+      pendingDestination.current = tab === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
+      setView(tab);
     }
-  }, [loading]);
+  }, []);
 
   useEffect(() => {
-    if (!pendingDestination.current) return;
+    if (loading || !pendingDestination.current) return;
     const destination = pendingDestination.current;
     pendingDestination.current = "";
     focusDashboardDestination(destination);
-  }, [view]);
+  }, [view, loading]);
 
   function openView(tab: DashboardView, destination = "titulo-do-painel") {
     if (view === tab) {
@@ -617,7 +616,7 @@ export default function DashboardPage() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
+      <button className="brand dashboard-brand" onClick={() => openView(defaultView)}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
       <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView}/>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
       <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>
@@ -637,7 +636,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {view==="inicio"&&<>
+      {view === "garagem" && <>
         <section className="hero-card">
           <div>
             <span className="pill">● {pending.length?`${pending.length} serviço${pending.length>1?"s":""} planejado${pending.length>1?"s":""}`:"Tudo em dia"}</span>
@@ -645,7 +644,7 @@ export default function DashboardPage() {
             <p>{[data.vehicle.brand&&data.vehicle.model?`${data.vehicle.brand} ${data.vehicle.model}`:"",data.vehicle.year,data.vehicle.mileage?`${number(data.vehicle.mileage)} km`:""].filter(Boolean).join(" • ")||"Adicione os dados do seu veículo e acompanhe o que precisa ser feito."}</p>
             <div className="hero-actions">
               <button className="primary-button" onClick={() => openMaintenanceForm()}>+ Planejar manutenção</button>
-              <button className="ghost-button" onClick={()=>setView("garagem")}>Editar meu carro</button>
+              <button className="ghost-button" onClick={() => focusDashboardDestination("dados-veiculo")}>Editar meu carro</button>
             </div>
           </div>
           <div className={data.vehicle.photo
@@ -666,7 +665,26 @@ export default function DashboardPage() {
             openView("pecas");
           }}/>
         </div>
-        <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div>{item.category && <span>{item.category}</span>}</div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
+        <div className="dashboard-columns">
+          <section className="panel">
+            <div className="section-head">
+              <div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div>
+              <button onClick={() => openView("manutencoes")}>Ver todas</button>
+            </div>
+            {pending.length ? <div className="upcoming-list">{pending.slice(0, 3).map(item => <div className="upcoming" key={item.id}>
+              <time>{dateLabel(item.date)}</time>
+              <div><strong>{item.title}</strong><small>{item.mileage ? `${number(item.mileage)} km` : "Sem quilometragem"}
+                {item.cost ? ` • ${money(item.cost)}` : ""}</small></div>
+              {item.category && <span>{item.category}</span>}
+            </div>)}</div> : <Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}
+          </section>
+          <section className="panel mileage-card">
+            <p className="eyebrow">ODÔMETRO</p>
+            <h3>Quilometragem atual</h3>
+            <strong>{number(data.vehicle.mileage)} <small>km</small></strong>
+            <button className="dark-button" onClick={() => focusDashboardDestination("quilometragem-veiculo")}>Atualizar quilometragem</button>
+          </section>
+        </div>
         <section className={`panel oil-card ${oil.due}`}>
           <div>
             <p className="eyebrow">ÓLEO DO MOTOR</p>
@@ -675,7 +693,7 @@ export default function DashboardPage() {
           </div>
           <div className="oil-actions">
             {(mayPlanOil || oil.due !== "unknown") && <span className={`oil-status ${oil.due}`}>{oil.due === "overdue" ? "Troca vencida" : oil.due === "soon" ? "Troca próxima" : oil.due === "ok" ? "Dentro do prazo" : "Informe a última troca"}</span>}
-            <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => setView("garagem")}>{mayPlanOil ? "Planejar troca" : "Abrir minha garagem"}</button>
+            <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => focusDashboardDestination("dados-oleo")}>{mayPlanOil ? "Planejar troca" : "Ver dados do óleo"}</button>
           </div>
         </section>
       </>}
@@ -802,7 +820,12 @@ export default function DashboardPage() {
       {view==="comunidade" && <Community vehicle={communityVehicle(data.vehicle)}
         parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>}
 
-      {view==="garagem"&&<section><SectionIntro eyebrow="MEU VEÍCULO" title="Minha garagem" text="Salve a identificação do carro para consultar o óleo automaticamente."/><div className="garage-grid"><section className="panel photo-panel">
+      {view === "garagem" && <section className="garage-editor" aria-labelledby="dados-veiculo">
+        <div className="section-intro"><div>
+          <h2 id="dados-veiculo" tabIndex={-1}>Editar veículo</h2>
+          <p>Salve a identificação do carro para consultar o óleo automaticamente.</p>
+        </div></div>
+        <div className="garage-grid"><section className="panel photo-panel">
           <div className={data.vehicle.photo ? "photo-preview " + photoStageClass : "photo-preview"} style={photoStyle}>
             {data.vehicle.photo ? <img src={data.vehicle.photo} alt="Foto do carro"/> : <div><span>▧</span><strong>Adicione uma foto</strong><small>JPG, PNG ou WEBP</small></div>}
           </div>
@@ -837,7 +860,9 @@ export default function DashboardPage() {
           </fieldset>}
         </section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3>
         <MotulPicker onSelect={selectMotulVehicle}/>
-        <div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={event=>updateVehicleField(key, ["year","mileage"].includes(key) ? Number(event.target.value) : event.target.value)}/></label>)}</div>
+        <div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}
+          <input id={key === "mileage" ? "quilometragem-veiculo" : undefined} type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={event=>updateVehicleField(key, ["year","mileage"].includes(key) ? Number(event.target.value) : event.target.value)}/>
+        </label>)}</div>
         <div className="form-divider"/>
         <h3>Motorização</h3>
         <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={event=>updateVehicleField("engine", event.target.value)}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={event=>updateVehicleField("fuel", event.target.value)}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
