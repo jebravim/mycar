@@ -75,6 +75,14 @@ document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('c
   if (event.target === dialog) dialog.close();
 }));
 
+document.querySelectorAll('[data-close]').forEach(button => button.addEventListener('click', () => {
+  button.closest('dialog').close();
+}));
+
+document.querySelectorAll('[data-submit]').forEach(button => button.addEventListener('click', () => {
+  button.closest('form').requestSubmit();
+}));
+
 document.getElementById('maintenanceForm').addEventListener('submit', event => {
   event.preventDefault();
   const data = new FormData(event.currentTarget);

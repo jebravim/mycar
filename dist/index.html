@@ -144,8 +144,8 @@
   </div>
 
   <dialog id="maintenanceModal">
-    <form method="dialog" class="modal-form" id="maintenanceForm">
-      <div class="modal-head"><div><p class="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button class="close-button" value="cancel" aria-label="Fechar">×</button></div>
+    <form class="modal-form" id="maintenanceForm">
+      <div class="modal-head"><div><p class="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
       <label>Serviço<input name="title" required placeholder="Ex.: Troca de óleo"></label>
       <div class="form-grid two">
         <label>Data prevista<input name="date" type="date" required></label>
@@ -156,13 +156,13 @@
         <label>Custo estimado<input name="cost" inputmode="decimal" placeholder="350,00"></label>
       </div>
       <label>Observações<textarea name="notes" rows="3" placeholder="Peças, oficina ou detalhes importantes..."></textarea></label>
-      <div class="modal-actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn primary" type="submit" value="default">Salvar manutenção</button></div>
+      <div class="modal-actions"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn primary" type="button" data-submit>Salvar manutenção</button></div>
     </form>
   </dialog>
 
   <dialog id="partModal">
-    <form method="dialog" class="modal-form" id="partForm">
-      <div class="modal-head"><div><p class="eyebrow">NOVA PEÇA</p><h2>Salvar peça</h2></div><button class="close-button" value="cancel" aria-label="Fechar">×</button></div>
+    <form class="modal-form" id="partForm">
+      <div class="modal-head"><div><p class="eyebrow">NOVA PEÇA</p><h2>Salvar peça</h2></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
       <label>Nome da peça<input name="name" required placeholder="Ex.: Kit de pastilhas dianteiras"></label>
       <label>Link da peça<input name="url" type="url" required placeholder="https://loja.com/peca"></label>
       <div class="form-grid two">
@@ -170,15 +170,15 @@
         <label>Loja<input name="store" placeholder="Ex.: Mercado Livre"></label>
       </div>
       <label>Observação<textarea name="notes" rows="3" placeholder="Marca, código, compatibilidade..."></textarea></label>
-      <div class="modal-actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn primary" type="submit" value="default">Salvar peça</button></div>
+      <div class="modal-actions"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn primary" type="button" data-submit>Salvar peça</button></div>
     </form>
   </dialog>
 
   <dialog id="mileageModal">
-    <form method="dialog" class="modal-form compact" id="mileageForm">
-      <div class="modal-head"><div><p class="eyebrow">ODÔMETRO</p><h2>Atualizar quilometragem</h2></div><button class="close-button" value="cancel" aria-label="Fechar">×</button></div>
+    <form class="modal-form compact" id="mileageForm">
+      <div class="modal-head"><div><p class="eyebrow">ODÔMETRO</p><h2>Atualizar quilometragem</h2></div><button class="close-button" type="button" data-close aria-label="Fechar">×</button></div>
       <label>Quilometragem atual<input name="mileage" type="number" min="0" step="1" required placeholder="45000"></label>
-      <div class="modal-actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn primary" type="submit" value="default">Atualizar</button></div>
+      <div class="modal-actions"><button class="btn ghost" type="button" data-close>Cancelar</button><button class="btn primary" type="button" data-submit>Atualizar</button></div>
     </form>
   </dialog>
 
