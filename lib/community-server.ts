@@ -1,6 +1,7 @@
 import { dbQuery } from "@/lib/db";
 import { isCommunityId, maxCommunityPhotoBytes } from "@/lib/community";
 import { auth } from "@/lib/auth/server";
+import { decodeJpeg } from "@/lib/uploaded-photo";
 
 export async function communityMember() {
   const { data: session } = await auth.getSession();
@@ -33,12 +34,7 @@ export function communityPage<T extends { id: string; createdAt: string }>(rows:
 }
 
 export function communityPhoto(value: unknown) {
-  if (typeof value !== "string" || value.length > 800_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) return null;
-  const photo = Buffer.from(value, "base64");
-  if (photo.length < 4 || photo.length > maxCommunityPhotoBytes || photo.toString("base64") !== value
-    || photo[0] !== 255 || photo[1] !== 216 || photo[2] !== 255
-    || photo[photo.length - 2] !== 255 || photo[photo.length - 1] !== 217) return null;
-  return photo;
+  return decodeJpeg(value, maxCommunityPhotoBytes);
 }
 
 export async function communityPostExists(id: string) {

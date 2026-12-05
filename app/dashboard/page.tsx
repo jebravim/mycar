@@ -8,10 +8,12 @@ import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
-import type { ServicePart, ServiceReceipt } from "@/lib/maintenance-details";
+import { ThemeToggle } from "@/app/theme-toggle";
+import { summarizeServiceCosts, type ServicePart, type ServiceReceipt } from "@/lib/maintenance-details";
 import { communityVehicle } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
-import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
+import { isCutoutPhoto, preparePhotoAsJpeg, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
+import { maxPartPhotoBytes } from "@/lib/uploaded-photo";
 import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
 import { summarizeParts, type PartFilter, type PartInventory } from "@/lib/part-inventory";
 
@@ -33,8 +35,13 @@ type ServiceCompletion = {
 };
 type Part = {
   id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string;
-  owned: boolean; price_recorded: boolean;
+  owned: boolean; price_recorded: boolean; manualPhotoVersion: string | null;
 };
+const serviceCostViews = [
+  { id: "month", label: "Este mês", detail: "Gasto registrado neste mês" },
+  { id: "paid", label: "Total gasto", detail: "Total pago em serviços concluídos" },
+  { id: "estimated", label: "Previsão", detail: "Total estimado para serviços pendentes" },
+] as const;
 const partFilters = [
   { id: "all", label: "Todas", total: "Valor total da lista" },
   { id: "wanted", label: "Quero comprar", total: "Valor das peças a comprar" },
@@ -84,6 +91,8 @@ const emptyData: DashboardData = { vehicle:{
 }, maintenance:[], parts:[] };
 const money = (value:number) => Number(value||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const hasPartPrice = (part: Part) => part.price_recorded || part.price > 0;
+const manualPartPhoto = (part: Part | null) => part?.manualPhotoVersion
+  ? `/api/parts/photo?id=${encodeURIComponent(part.id)}&v=${encodeURIComponent(part.manualPhotoVersion)}` : "";
 const partPriceInput = (part: Part) => hasPartPrice(part) ? String(part.price).replace(".", ",") : "";
 const number = (value:number) => Number(value||0).toLocaleString("pt-BR");
 const dateLabel = (value:string) => new Date(`${value.slice(0,10)}T12:00:00`).toLocaleDateString("pt-BR",{day:"2-digit",month:"short"});
@@ -118,9 +127,14 @@ export default function DashboardPage() {
   const [priceStatus, setPriceStatus] = useState<PriceLookup | null>(null);
   const [priceAttempt, setPriceAttempt] = useState(0);
   const [savingPart, setSavingPart] = useState(false);
+  const [partPhoto, setPartPhoto] = useState<string | null>();
+  const [partPhotoBusy, setPartPhotoBusy] = useState(false);
+  const [partPhotoError, setPartPhotoError] = useState("");
+  const partPhotoJob = useRef(0);
   const [editingPart, setEditingPart] = useState<Part | null>(null);
   const [partBusy, setPartBusy] = useState<string | null>(null);
   const [partsFilter, setPartsFilter] = useState<PartFilter>("all");
+  const [serviceCostView, setServiceCostView] = useState<(typeof serviceCostViews)[number]["id"]>("month");
   const [priceEdit, setPriceEdit] = useState<{ id: string; value: string } | null>(null);
   const [priceError, setPriceError] = useState<{ id: string; message: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -196,14 +210,16 @@ export default function DashboardPage() {
 
   const pending = useMemo(()=>data.maintenance.filter(item=>!item.done).sort((a,b)=>a.date.localeCompare(b.date)),[data.maintenance]);
   const thisMonth = maintenanceDate().slice(0, 7);
-  const monthlySpend = data.maintenance.reduce((total, item) =>
-    item.done && item.completedDate?.startsWith(thisMonth) ? total + (item.paidCost ?? 0) : total, 0);
+  const serviceCosts = useMemo(() => summarizeServiceCosts(data.maintenance, thisMonth), [data.maintenance, thisMonth]);
+  const activeServiceCost = serviceCostViews.find(option => option.id === serviceCostView);
   const next = pending[0];
   const partsInventory = useMemo(() => summarizeParts(data.parts), [data.parts]);
   const partsForServices = useMemo(() => new Map(data.parts.map(part => [part.id, {
     id: part.id, name: part.name, price: part.price, owned: Boolean(part.owned), priceRecorded: hasPartPrice(part),
   }])), [data.parts]);
   const visibleParts = partsFilter === "all" ? data.parts : data.parts.filter(item => Boolean(item.owned) === (partsFilter === "owned"));
+  const manualPhotoPreview = partPhoto === undefined ? manualPartPhoto(editingPart) : partPhoto;
+  const partPhotoPreview = manualPhotoPreview || partForm.image;
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
   const photoIsCutout = isCutoutPhoto(data.vehicle.photo);
   const photoBackground = data.vehicle.photoBackground;
@@ -409,6 +425,10 @@ export default function DashboardPage() {
   }
   function openPartForm(part: Part | null = null) {
     setEditingPart(part);
+    partPhotoJob.current++;
+    setPartPhoto(undefined);
+    setPartPhotoBusy(false);
+    setPartPhotoError("");
     setPartForm(part ? {
       ...emptyPartForm,
       name: part.name,
@@ -427,9 +447,26 @@ export default function DashboardPage() {
     setModal("part");
   }
 
+  async function choosePartPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const job = ++partPhotoJob.current;
+    setPartPhotoBusy(true);
+    setPartPhotoError("");
+    try {
+      const next = await preparePhotoAsJpeg(file, maxPartPhotoBytes);
+      if (job === partPhotoJob.current) setPartPhoto(next);
+    } catch (error) {
+      if (job === partPhotoJob.current) setPartPhotoError(error instanceof Error ? error.message : "Não foi possível abrir a foto.");
+    } finally {
+      if (job === partPhotoJob.current) setPartPhotoBusy(false);
+    }
+  }
+
   async function savePart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (savingPart || priceStatus?.kind === "checking") return;
+    if (savingPart || partPhotoBusy || priceStatus?.kind === "checking") return;
     const price = parsePartPrice(partForm.price, { allowZero: true });
     if (price === null || !partForm.name.trim() || !partForm.store.trim()) {
       setPriceStatus({ kind: "error", message: "Informe o nome da peça, o preço e o nome da loja ou da pessoa." });
@@ -438,12 +475,14 @@ export default function DashboardPage() {
     const hasLink = Boolean(partForm.url.trim());
     const priceSource = hasLink && partForm.priceSource === "automatic"
       && (!editingPart || partForm.url === editingPart.url || priceStatus?.kind === "found") ? "automatic" : "manual";
+    const manualPhoto = partPhoto ? partPhoto.slice("data:image/jpeg;base64,".length) : partPhoto;
     setSavingPart(true);
     try {
       if (editingPart) {
-        const changes: Record<string, string | number | boolean> = Object.fromEntries((["name", "url", "store", "image", "notes"] as const)
+        const changes: Record<string, string | number | boolean | null> = Object.fromEntries((["name", "url", "store", "image", "notes"] as const)
           .filter(key => partForm[key] !== (editingPart[key] ?? ""))
           .map(key => [key, partForm[key]]));
+        if (manualPhoto !== undefined) changes.manualPhoto = manualPhoto;
         if (partForm.owned !== Boolean(editingPart.owned)) changes.owned = partForm.owned;
         if (!hasPartPrice(editingPart) || price !== editingPart.price || priceSource !== editingPart.price_source) {
           changes.price = price;
@@ -459,7 +498,7 @@ export default function DashboardPage() {
           notify("Peça atualizada");
         }
       } else {
-        await api("/api/parts", { method: "POST", body: JSON.stringify({ ...partForm, price, priceSource }) });
+        await api("/api/parts", { method: "POST", body: JSON.stringify({ ...partForm, price, priceSource, manualPhoto }) });
         await reload();
         setPartsFilter(current => current === "all" ? current : partForm.owned ? "owned" : "wanted");
         notify("Peça salva");
@@ -633,6 +672,7 @@ export default function DashboardPage() {
           <h1 id="titulo-do-painel" tabIndex={-1}>{dashboardTitles[view]}</h1>
         </div>
         <div className="topbar-actions">
+          <ThemeToggle/>
           <button type="button" className="notification-button" aria-label="Abrir alertas de serviços"
             onClick={() => openView("manutencoes", "alertas-servicos")}>
             ♢{alerts.length > 0 && <b>{alerts.length}</b>}
@@ -735,7 +775,15 @@ export default function DashboardPage() {
         <div className="service-history-actions">
           <a className="ghost-button" href="/api/maintenance/history">Baixar histórico em PDF</a>
         </div>
-        <div className="parts-total"><span>Gasto registrado neste mês</span><strong>{money(monthlySpend)}</strong></div>
+        <section className="service-costs" aria-label="Gastos com serviços">
+          <div className="parts-filters" role="group" aria-label="Selecionar total de serviços">
+            {serviceCostViews.map(option => <button key={option.id} type="button" aria-pressed={option.id === serviceCostView}
+              onClick={() => setServiceCostView(option.id)}>{option.label}</button>)}
+          </div>
+          <div className="parts-total" aria-live="polite"><span>{activeServiceCost?.detail}</span>
+            <strong>{money(serviceCosts[serviceCostView] / 100)}</strong>
+          </div>
+        </section>
         <div className="item-list">
           {data.maintenance.length ? data.maintenance.map(item => {
             const linkedParts = linkedPartsFor(item);
@@ -781,7 +829,7 @@ export default function DashboardPage() {
           <div className="parts-grid">
             {visibleParts.length ? visibleParts.map(item => (
               <article className="part-card" key={item.id}>
-                {item.image && <img src={item.image} alt=""/>}
+                {(item.manualPhotoVersion || item.image) && <img src={manualPartPhoto(item) || item.image} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
                 <button className="delete-button" aria-label="Excluir peça" disabled={partBusy !== null} onClick={() => deletePart(item.id)}>×</button>
                 <h3>{item.name}</h3>
                 <p>{item.store || "Loja ou pessoa não informada"}</p>
@@ -991,12 +1039,30 @@ export default function DashboardPage() {
               setPriceStatus(null);
             }}/></label>
           {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.message}</p>}
+          <fieldset className="part-photo-field">
+            <legend>Foto da peça (opcional)</legend>
+            {partPhotoPreview && <figure className="part-photo-preview">
+              <img src={partPhotoPreview} alt="Prévia da foto da peça" referrerPolicy="no-referrer"/>
+              <figcaption>{manualPhotoPreview ? "Foto enviada por você" : "Foto da loja"}</figcaption>
+            </figure>}
+            <div className="part-photo-actions">
+              <label className="ghost-button file-button">
+                {partPhotoBusy ? "Preparando foto…" : manualPhotoPreview ? "Trocar minha foto" : "Adicionar minha foto"}
+                <input type="file" className="photo-file-input" accept="image/*" disabled={savingPart || partPhotoBusy} onChange={choosePartPhoto}/>
+              </label>
+              {manualPhotoPreview && <button type="button" className="ghost-button" disabled={savingPart || partPhotoBusy}
+                onClick={() => { setPartPhoto(null); setPartPhotoError(""); }}>
+                {partForm.image ? "Usar foto da loja" : "Remover minha foto"}
+              </button>}
+            </div>
+            {partPhotoError && <p className="photo-status" role="alert">{partPhotoError}</p>}
+          </fieldset>
           <label>Observação<textarea rows={3} maxLength={500} value={partForm.notes} onChange={event => setPartForm(current => ({ ...current, notes: event.target.value }))}/></label>
           {/^https?:\/\//i.test(partForm.url.trim()) && <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking"}
             onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>}
           <div className="modal-actions">
             <button type="button" className="ghost-button" disabled={savingPart} onClick={() => setModal(null)}>Cancelar</button>
-            <button className="primary-button" disabled={savingPart || priceStatus?.kind === "checking"}>
+            <button className="primary-button" disabled={savingPart || partPhotoBusy || priceStatus?.kind === "checking"}>
               {savingPart ? "Salvando…" : editingPart ? "Salvar alterações" : "Salvar peça"}
             </button>
           </div>

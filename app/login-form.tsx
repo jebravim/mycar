@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
+import { ThemeToggle } from "./theme-toggle";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -48,7 +49,7 @@ export default function LoginForm() {
       <section className="login-panel">
         <div className="login-box">
           <span className="mobile-logo"><b>MyCar</b></span>
-          <p className="eyebrow">BEM-VINDO</p>
+          <div className="login-heading"><p className="eyebrow">BEM-VINDO</p><ThemeToggle/></div>
           <h2>{mode === "signin" ? "Entre na sua garagem" : "Crie sua conta"}</h2>
           <p className="login-subtitle">{mode === "signin" ? "Continue de onde parou." : "Leva menos de um minuto."}</p>
 

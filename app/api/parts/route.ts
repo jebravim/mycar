@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { dbQuery } from "@/lib/db";
 import { parsePartPrice, partPriceMessage } from "@/lib/part-price";
 import { fetchProductPreview, productUrl } from "@/lib/product-preview";
 import { requireUserId } from "@/lib/session";
+import { decodeJpeg, maxPartPhotoBytes } from "@/lib/uploaded-photo";
 
 export const maxDuration = 20;
+const invalidPhoto = () => Response.json({ error: "Não foi possível salvar a foto da peça. Escolha outra imagem." }, { status: 400 });
 
 function optionalProductUrl(value: unknown) {
   if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return "";
@@ -23,11 +26,14 @@ export async function POST(request: Request) {
   if (price === null) {
     return Response.json({ error: "Informe um preço válido em reais." }, { status: 400 });
   }
+  const manualPhoto = decodeJpeg(body.manualPhoto, maxPartPhotoBytes);
+  if (body.manualPhoto != null && !manualPhoto) return invalidPhoto();
   const result = await dbQuery<{ id: string }>(
-    `INSERT INTO parts (user_id,name,url,price,store,image_url,notes,price_source,owned,price_recorded)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING id`,
+    `INSERT INTO parts (user_id,name,url,price,store,image_url,notes,price_source,owned,price_recorded,manual_photo,manual_photo_version)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10,$11) RETURNING id`,
     [userId, body.name.trim().slice(0,160), url, price, body.store.trim().slice(0,100), String(body.image||"").slice(0,2000), String(body.notes||"").slice(0,500),
-      url && price > 0 && body.priceSource === "automatic" ? "automatic" : "manual", body.owned === true]
+      url && price > 0 && body.priceSource === "automatic" ? "automatic" : "manual", body.owned === true,
+      manualPhoto, manualPhoto ? randomUUID() : null]
   );
   return Response.json({ id: result.rows[0].id }, { status: 201 });
 }
@@ -52,7 +58,7 @@ export async function PATCH(request: Request) {
     if (typeof body.expectedUrl !== "string") {
       return Response.json({ error: "Abra a edição novamente para atualizar essa peça." }, { status: 400 });
     }
-    const changes: [column: string, value: string | number | boolean][] = [];
+    const changes: [column: string, value: string | number | boolean | Buffer | null][] = [];
     for (const [field, column, maxLength] of [
       ["name", "name", 160], ["store", "store", 100], ["notes", "notes", 500], ["image", "image_url", 2000],
     ] as const) {
@@ -68,6 +74,11 @@ export async function PATCH(request: Request) {
         return Response.json({ error: "O endereço da imagem não é válido." }, { status: 400 });
       }
       changes.push([column, (field === "name" || field === "store" ? value.trim() : value).slice(0, maxLength)]);
+    }
+    if (Object.hasOwn(body, "manualPhoto")) {
+      const photo = decodeJpeg(body.manualPhoto, maxPartPhotoBytes);
+      if (body.manualPhoto !== null && !photo) return invalidPhoto();
+      changes.push(["manual_photo", photo], ["manual_photo_version", photo ? randomUUID() : null]);
     }
     let url = body.expectedUrl;
     if (Object.hasOwn(body, "url")) {
@@ -93,7 +104,8 @@ export async function PATCH(request: Request) {
     const updated = await dbQuery(
       `UPDATE parts SET ${assignments}
        WHERE id::text = $1 AND user_id = $2 AND url = $3
-       RETURNING id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded`,
+       RETURNING id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded,
+         manual_photo_version AS "manualPhotoVersion"`,
       [id, userId, body.expectedUrl, ...changes.map(([, value]) => value)],
     );
     if (!updated.rows[0]) return Response.json({ error: "A peça foi removida ou mudou de link. Abra a lista novamente." }, { status: 404 });

@@ -1,6 +1,22 @@
 export type ServicePart = { id: string; name: string; price: number; priceRecorded: boolean; owned: boolean };
 export type ServiceReceipt = { id: string; filename: string; contentType: string };
 
+export function summarizeServiceCosts(services: {
+  done: boolean; completedDate?: string | null; paidCost?: number | null; cost: number | null;
+}[], month: string) {
+  const totals = { month: 0, paid: 0, estimated: 0 };
+  for (const service of services) {
+    if (service.done) {
+      const cents = Math.round((service.paidCost ?? 0) * 100);
+      totals.paid += cents;
+      if (service.completedDate?.startsWith(month)) totals.month += cents;
+    } else {
+      totals.estimated += Math.round((service.cost ?? 0) * 100);
+    }
+  }
+  return totals;
+}
+
 export function isServiceUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 }

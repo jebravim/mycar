@@ -465,6 +465,94 @@
 .part-price-editor input { width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 9px; }
 .part-card .part-price-error { margin: 10px 0 0; color: #72571d; }
 
+.part-photo-field { min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.part-photo-field legend { padding: 0 5px; font-size: .86rem; font-weight: 750; }
+.part-photo-preview { margin: 0 0 10px; }
+.part-photo-preview img { display: block; width: 100%; height: 132px; object-fit: contain; border-radius: 9px; background: var(--soft); }
+.part-photo-preview figcaption { margin-top: 5px; color: var(--muted); font-size: .8rem; }
+.part-photo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.modal .part-photo-actions .file-button { display: inline-flex; align-items: center; width: auto; color: var(--ink); }
+.part-photo-actions .file-button:has(input:disabled) { cursor: wait; opacity: .65; }
+.part-photo-actions .photo-file-input { width: 1px; padding: 0; border: 0; }
+.part-photo-actions button { font-size: .84rem; }
+.service-costs .parts-total { gap: 12px; }
+.service-costs .parts-total strong { white-space: nowrap; }
+
+.theme-toggle {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.theme-toggle:focus-visible { outline: 2px solid #6e9844; outline-offset: 2px; }
+.login-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
+.login-heading .eyebrow { margin: 0; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111713;
+  --surface: #1c2720;
+  --ink: #edf5ee;
+  --muted: #afbeb1;
+  --line: #3b4d3f;
+  --soft: #29392e;
+  --shadow: 0 14px 38px #05080555;
+  --theme-input: #151f18;
+  --theme-accent: #bbe887;
+  --theme-good: #304628;
+  --theme-warn: #483820;
+  --theme-warning-text: #f1cf89;
+  --theme-critical: #45282a;
+  --theme-error-text: #ffb5b2;
+}
+:root[data-theme="dark"] :is(.login-panel, .auth-tabs button.active, .maintenance-item, .parts-total, .part-card,
+  .empty, .alert-card, .modal, .modal-head > button, .notification-button, .check,
+  .community-switch button[aria-pressed="true"]) { background: var(--surface); color: var(--ink); }
+:root[data-theme="dark"] :is(.auth-form label, .modal label, .vehicle-form label, .eyebrow, .privacy-note,
+  .summary-card-detail, .maintenance-item small, .oil-card small, .delete-button) { color: var(--muted); }
+:root[data-theme="dark"] :is(.auth-form input, .modal input, .modal textarea, .modal select, .vehicle-form input,
+  .vehicle-form select, .notification-settings input, .part-price-editor input, .community-composer textarea,
+  .community-composer input:not([type="checkbox"]):not([type="file"]), .community-composer select, .community-filters select,
+  .community-comments textarea, .photo-custom-color, .photo-custom-color input, .photo-background-options button) {
+  background-color: var(--theme-input); color: var(--ink); border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.community-switch, .community-comments article, .community-post-photo, .summary-card:active,
+  .parts-summary-controls button:hover, .community-topic) { background: var(--soft); color: var(--muted); }
+:root[data-theme="dark"] :is(.dark-button, .section-head button, .part-card a, .auto-tag, .oil-lookup a, .oil-lookup strong,
+  .service-part-total, .service-receipts a, .community-link, .community-status) { color: var(--theme-accent); }
+:root[data-theme="dark"] .community-share-vehicle span { color: var(--ink); }
+:root[data-theme="dark"] :is(.lookup-button, .lookup-status.success, .parts-filters button[aria-pressed="true"], .part-ownership:has(input:checked),
+  .alert-card button, .community-follow-button[aria-pressed="true"], .community-card-actions button[aria-pressed="true"],
+  .community-author > span, .photo-background-options button[aria-pressed="true"], .cloud-badge) {
+  background: var(--theme-good); color: var(--theme-accent); border-color: #6a8859;
+}
+:root[data-theme="dark"] .oil-status { background: var(--theme-good); color: var(--theme-accent); }
+:root[data-theme="dark"] :is(.lookup-status, .alert-card > span, .oil-status.soon) {
+  background: var(--theme-warn); color: var(--theme-warning-text);
+}
+:root[data-theme="dark"] .part-card .part-price-error { color: var(--theme-warning-text); }
+:root[data-theme="dark"] :is(.form-error, .alert-card.urgent > span, .oil-status.overdue) { background: var(--theme-critical); color: var(--theme-error-text); }
+:root[data-theme="dark"] :is(.community-error, .community-delete, .remove-photo, .delete-button:hover) { color: var(--theme-error-text); }
+:root[data-theme="dark"] .form-error { border-color: #805358; }
+:root[data-theme="dark"] .alert-card.urgent { border-color: #805358; }
+:root[data-theme="dark"] .maintenance-item.done .check { background: var(--lime); color: var(--dark); }
+:root[data-theme="dark"] .oil-card { background: linear-gradient(135deg, var(--surface), #253721); }
+:root[data-theme="dark"] .oil-card.soon { border-color: #886a37; }
+:root[data-theme="dark"] .oil-card.overdue { background: linear-gradient(135deg, var(--surface), var(--theme-critical)); border-color: #805358; }
+:root[data-theme="dark"] .mileage-card { background: linear-gradient(145deg, #2c422e, #314726); border-color: #557050; }
+:root[data-theme="dark"] .mileage-card > strong small { color: var(--muted); }
+:root[data-theme="dark"] .summary-card-icon { color: #18201a; }
+:root[data-theme="dark"] .check { border-color: #859587; }
+:root[data-theme="dark"] .part-ownership input[type="checkbox"],
+:root[data-theme="dark"] .auth-form .remember-session input { accent-color: var(--theme-accent); }
+
 /* Instalação PWA */
 body{padding-top:env(safe-area-inset-top)}.install-card{position:fixed;z-index:100;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(calc(100% - 28px),680px);display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:14px;padding:14px 15px;background:rgba(17,22,18,.97);color:#fff;border:1px solid #344037;border-radius:18px;box-shadow:0 20px 55px rgba(0,0,0,.32);backdrop-filter:blur(12px)}.install-card img{border-radius:12px}.install-card strong{display:block}.install-card p{margin:3px 0 0;color:#b8c1b9;font-size:.78rem}.install-card .primary-button{min-height:40px;padding:9px 15px}.install-close{width:32px;height:32px;border:0;border-radius:9px;background:rgba(255,255,255,.08);color:#c8d0c9;font-size:1.2rem}
 @media(max-width:600px){.install-card{grid-template-columns:auto 1fr auto;bottom:calc(82px + env(safe-area-inset-bottom))}.install-card .primary-button{grid-column:2;width:100%}.install-close{grid-column:3;grid-row:1}.login-page~.install-card{bottom:max(18px,env(safe-area-inset-bottom))}}

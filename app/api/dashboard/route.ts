@@ -20,7 +20,8 @@ export async function GET() {
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'filename',r.filename,'contentType',r.content_type) ORDER BY r.created_at,r.id)
         FROM maintenance_receipts r WHERE r.maintenance_id=m.id),'[]'::jsonb) AS receipts
       FROM maintenance m WHERE user_id = $1 ORDER BY done, completed_date DESC NULLS LAST, scheduled_date, created_at`, [userId]),
-    dbQuery("SELECT id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded FROM parts WHERE user_id = $1 ORDER BY created_at DESC", [userId]),
+    dbQuery(`SELECT id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded,
+      manual_photo_version AS "manualPhotoVersion" FROM parts WHERE user_id = $1 ORDER BY created_at DESC`, [userId]),
   ]);
 
   return Response.json({
