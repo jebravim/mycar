@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, type CSSProperties, FormEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
 import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completion";
@@ -921,6 +921,8 @@ function PartsSummaryCard({ inventory, onOpen }: { inventory: PartInventory; onO
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [hovering, setHovering] = useState(false);
+  const swipeStart = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const ignoreSwipeClick = useRef(false);
   const current = partSummaryViews[index];
   const summary = inventory[current.id];
 
@@ -937,10 +939,32 @@ function PartsSummaryCard({ inventory, onOpen }: { inventory: PartInventory; onO
   useEffect(() => {
     if (!playing || hovering) return;
     const interval = window.setInterval(() => {
-      if (!document.hidden) setIndex(value => (value + 1) % partSummaryViews.length);
+      if (!document.hidden && !swipeStart.current) setIndex(value => (value + 1) % partSummaryViews.length);
     }, 5_000);
     return () => window.clearInterval(interval);
   }, [playing, hovering]);
+
+  function startSwipe(event: PointerEvent<HTMLDivElement>) {
+    swipeStart.current = null;
+    if (!event.isPrimary) return;
+    ignoreSwipeClick.current = false;
+    if (event.pointerType !== "touch" && event.pointerType !== "pen") return;
+    swipeStart.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  }
+
+  function finishSwipe(event: PointerEvent<HTMLDivElement>) {
+    const start = swipeStart.current;
+    if (!start || start.pointerId !== event.pointerId) return;
+    swipeStart.current = null;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const distance = Math.abs(dx);
+    ignoreSwipeClick.current = Math.hypot(dx, dy) > 12;
+    if (distance < 36 || distance < Math.abs(dy) * 1.5) return;
+    const direction = dx < 0 ? 1 : -1;
+    setPlaying(false);
+    setIndex(value => (value + direction + partSummaryViews.length) % partSummaryViews.length);
+  }
 
   return <div className="parts-summary" role="group" aria-label="Resumo das peças salvas"
     onFocusCapture={event => { if (event.target.matches(":focus-visible")) setPlaying(false); }}
@@ -954,8 +978,17 @@ function PartsSummaryCard({ inventory, onOpen }: { inventory: PartInventory; onO
           aria-pressed={position === index} onClick={() => { setPlaying(false); setIndex(position); }}/>
       ))}
     </div>
-    <SummaryCard icon="◇" label={`Peças salvas · ${current.label}`} value={summary.count}
-      detail={money(summary.cents / 100)} onClick={() => onOpen(current.id)}/>
+    <div className="parts-summary-swipe" onPointerDown={startSwipe} onPointerUp={finishSwipe}
+      onPointerCancel={() => { swipeStart.current = null; }}
+      onClickCapture={event => {
+        if (!ignoreSwipeClick.current || event.detail === 0) return;
+        ignoreSwipeClick.current = false;
+        event.preventDefault();
+        event.stopPropagation();
+      }}>
+      <SummaryCard icon="◇" label={`Peças salvas · ${current.label}`} value={summary.count}
+        detail={money(summary.cents / 100)} onClick={() => onOpen(current.id)}/>
+    </div>
   </div>;
 }
 

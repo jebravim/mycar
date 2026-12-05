@@ -62,7 +62,8 @@
 .summary-card-detail { display: block; margin-top: 2px; color: #687269; font-size: .75rem; }
 .summary-card-arrow { margin-left: auto; color: var(--muted); font-size: 1.35rem; line-height: 1; }
 .parts-summary { position: relative; display: grid; min-width: 0; }
-.parts-summary > .summary-card { padding-bottom: 42px; }
+.parts-summary-swipe { display: grid; min-width: 0; touch-action: pan-y; touch-action: pan-y pinch-zoom; }
+.parts-summary-swipe > .summary-card { padding-bottom: 42px; }
 .parts-summary-controls { position: absolute; right: 12px; bottom: 6px; display: flex; }
 .parts-summary-controls button {
   display: grid;
@@ -81,7 +82,7 @@
 .parts-summary-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1px solid #6d806f; }
 .parts-summary-dot[aria-pressed="true"]::before { background: #477124; border-color: #477124; }
 @media (min-width: 1051px) and (max-width: 1280px) {
-  .parts-summary > .summary-card { min-height: 148px; }
+  .parts-summary-swipe > .summary-card { min-height: 148px; }
 }
 
 /* Modal */
