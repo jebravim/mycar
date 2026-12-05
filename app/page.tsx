@@ -34,7 +34,7 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-showcase">
-        <div className="login-brand"><span className="brand-icon">▤</span><span>Meu Carro<br/><b>em Dia</b></span></div>
+        <div className="login-brand"><span className="brand-icon">M</span><span><b>MyCar</b></span></div>
         <div className="login-copy">
           <span className="login-kicker">SUA GARAGEM, ORGANIZADA</span>
           <h1>Cuide do seu carro sem depender da memória.</h1>
@@ -46,7 +46,7 @@ export default function LoginPage() {
 
       <section className="login-panel">
         <div className="login-box">
-          <span className="mobile-logo">Meu Carro <b>em Dia</b></span>
+          <span className="mobile-logo"><b>MyCar</b></span>
           <p className="eyebrow">BEM-VINDO</p>
           <h2>{mode === "signin" ? "Entre na sua garagem" : "Crie sua conta"}</h2>
           <p className="login-subtitle">{mode === "signin" ? "Continue de onde parou." : "Leva menos de um minuto."}</p>

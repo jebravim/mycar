@@ -83,9 +83,9 @@ export default function DashboardPage() {
 
   useEffect(()=>{
     if(loading || !alerts.length || typeof Notification==="undefined" || Notification.permission!=="granted") return;
-    const day=new Date().toISOString().slice(0,10), key=`carcare-notification-${day}-${alerts[0].id}`;
+    const day=new Date().toISOString().slice(0,10), key=`mycar-notification-${day}-${alerts[0].id}`;
     if(localStorage.getItem(key)) return;
-    new Notification("Meu Carro em Dia",{body:`${alerts[0].title}. ${alerts[0].text}`,icon:"/icon.svg"});
+    new Notification("MyCar",{body:`${alerts[0].title}. ${alerts[0].text}`,icon:"/icons/icon-192.png",badge:"/icons/badge-96.png"});
     localStorage.setItem(key,"1");
   },[alerts,loading]);
 
@@ -94,7 +94,7 @@ export default function DashboardPage() {
     const permission=await Notification.requestPermission();
     if(permission==="granted") {
       notify("Notificações do navegador ativadas");
-      new Notification("Meu Carro em Dia",{body:"Você receberá avisos ao abrir o aplicativo.",icon:"/icon.svg"});
+      new Notification("MyCar",{body:"Você receberá avisos ao abrir o aplicativo.",icon:"/icons/icon-192.png",badge:"/icons/badge-96.png"});
     } else notify("Permissão de notificações não concedida");
   }
 
@@ -163,7 +163,7 @@ export default function DashboardPage() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">▤</span><span>Meu Carro<br/><b>em Dia</b></span></button>
+      <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
       <nav>{[["inicio","⌂","Visão geral"],["alertas","●","Notificações"],["manutencoes","⌁","Manutenções"],["pecas","◇","Peças salvas"],["garagem","▧","Minha garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b className="nav-count">{alerts.length}</b>:null}</button>)}</nav>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
       <button className="signout" onClick={async()=>{await authClient.signOut();location.href="/"}}>Sair da conta</button>
