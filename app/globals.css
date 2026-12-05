@@ -103,7 +103,7 @@
   .main-content { padding-bottom: calc(var(--mobile-nav-clearance) + 20px); }
   .mobile-nav {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     position: fixed;
     z-index: 30;
     bottom: var(--mobile-nav-offset);
@@ -170,6 +170,15 @@
 .alert-list{display:grid;gap:12px}.alert-card{display:grid;grid-template-columns:auto 1fr auto;gap:15px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:17px;padding:18px;box-shadow:var(--shadow)}.alert-card>span{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;background:#fff0ca;color:#795817;font-weight:900}.alert-card.urgent{border-color:#f1c0bb}.alert-card.urgent>span{background:#ffe0dc;color:#a23229}.alert-card p{margin:4px 0 0;color:var(--muted);font-size:.82rem}.alert-card button{border:0;background:var(--soft);border-radius:10px;padding:9px 12px;font-weight:800;color:#3e5c25}.notification-settings{margin-top:22px;display:flex;align-items:center;gap:22px}.notification-settings>div{margin-right:auto}.notification-settings p{margin-bottom:0;color:var(--muted);font-size:.82rem}.notification-settings label{display:flex;align-items:center;gap:8px;font-size:.8rem;font-weight:800}.notification-settings input{width:75px;border:1px solid #d5dbd5;border-radius:10px;padding:10px}
 
 @media(max-width:760px){.oil-card,.notification-settings{align-items:stretch;flex-direction:column}.oil-actions{justify-items:stretch;min-width:0}.alert-card{grid-template-columns:auto 1fr}.alert-card button{grid-column:2}.notification-settings>.primary-button{width:100%}}
+
+.service-alerts { display: grid; gap: 12px; margin-bottom: 18px; }
+.service-alerts > h3 { margin: 0; scroll-margin-top: max(18px, env(safe-area-inset-top, 0px)); }
+.service-alert-empty { margin: 0; color: var(--muted); }
+.service-alert-preferences { padding: 14px 18px; }
+.service-alert-preferences > summary { cursor: pointer; font-weight: 750; }
+.service-alert-preferences .push-settings { margin: 14px 0 0; padding: 0; border: 0; box-shadow: none; }
+.service-alert-preferences .notification-settings { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.service-alert-preferences h4 { margin: 0; }
 
 /* Consulta de óleo */
 .oil-lookup { color: var(--muted); font-size: .85rem; }

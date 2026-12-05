@@ -29,7 +29,24 @@ type ServiceCompletion = {
 };
 type Part = { id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string };
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
-type CareAlert = { id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem" };
+type CareAlert = {
+  id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
+};
+type DashboardView = "inicio" | "manutencoes" | "pecas" | "garagem" | "comunidade";
+const dashboardTabs = [
+  { id: "inicio", icon: "⌂", label: "Início", desktop: "Visão geral" },
+  { id: "manutencoes", icon: "⌁", label: "Serviços", desktop: "Serviços" },
+  { id: "pecas", icon: "◇", label: "Peças", desktop: "Peças salvas" },
+  { id: "garagem", icon: "▧", label: "Garagem", desktop: "Minha garagem" },
+  { id: "comunidade", icon: "☷", label: "Comunidade", desktop: "Comunidade" },
+] as const;
+const dashboardTitles: Record<DashboardView, string> = {
+  inicio: "Olá! Vamos cuidar do seu carro?",
+  manutencoes: "Seu plano de cuidados",
+  pecas: "Sua lista de peças",
+  garagem: "Tudo sobre o seu carro",
+  comunidade: "Comunidade",
+};
 type OilLookupView = MotulOilLookup | { status: "loading" | "unsaved" | "incomplete"; message: string };
 type PriceLookup = { kind: "checking" | "found" | "missing" | "blocked" | "error"; message: string };
 const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", priceSource: "manual", suggestedName: "", suggestedStore: "" };
@@ -56,11 +73,18 @@ async function api(url:string, options?:RequestInit) {
   return body;
 }
 
+function focusDashboardDestination(id: string) {
+  const destination = document.getElementById(id);
+  if (!destination) return;
+  destination.focus({ preventScroll: true });
+  if (id === "titulo-do-painel") window.scrollTo({ top: 0, behavior: "instant" });
+  else destination.scrollIntoView({ block: id === "alertas-servicos" ? "start" : "center" });
+}
+
 export default function DashboardPage() {
   const [data,setData] = useState<DashboardData>(emptyData);
-  const [view,setView] = useState("inicio");
-  const viewHeading = useRef<HTMLHeadingElement>(null);
-  const focusViewHeading = useRef(false);
+  const [view,setView] = useState<DashboardView>("inicio");
+  const pendingDestination = useRef("");
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
@@ -79,6 +103,8 @@ export default function DashboardPage() {
   const photoJob = useRef(0);
   const originalPhoto = useRef("");
   const [savingVehicle, setSavingVehicle] = useState(false);
+  const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
+  const [savingReminderSettings, setSavingReminderSettings] = useState(false);
   const [savedOilKey, setSavedOilKey] = useState("");
   const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupView } | null>(null);
   const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
@@ -101,34 +127,29 @@ export default function DashboardPage() {
     if (loading) return;
     const params = new URLSearchParams(location.search);
     const tab = params.get("view");
-    if (tab !== "manutencoes" && tab !== "garagem") return;
-    setView(tab);
+    const service = params.get("service");
+    if (tab === "alertas" || tab === "manutencoes") {
+      pendingDestination.current = service ? "servico-" + service : tab === "alertas" ? "alertas-servicos" : "titulo-do-painel";
+      setView("manutencoes");
+    } else if (tab === "garagem") {
+      pendingDestination.current = location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
+      setView("garagem");
+    }
   }, [loading]);
 
   useEffect(() => {
-    if (view !== "manutencoes" && view !== "garagem") return;
-    const params = new URLSearchParams(location.search);
-    if (params.get("view") !== view) return;
-    const service = params.get("service");
-    const target = service && view === "manutencoes" ? "servico-" + service
-      : view === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "";
-    const destination = target ? document.getElementById(target) : null;
-    if (destination) {
-      destination.focus({ preventScroll: true });
-      destination.scrollIntoView({ block: "center" });
+    if (!pendingDestination.current) return;
+    const destination = pendingDestination.current;
+    pendingDestination.current = "";
+    focusDashboardDestination(destination);
+  }, [view]);
+
+  function openView(tab: DashboardView, destination = "titulo-do-painel") {
+    if (view === tab) {
+      focusDashboardDestination(destination);
+      return;
     }
-  }, [view]);
-
-  useEffect(() => {
-    if (!focusViewHeading.current) return;
-    focusViewHeading.current = false;
-    viewHeading.current?.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }, [view]);
-
-  function openViewAtTop(tab: "manutencoes" | "pecas" | "comunidade") {
-    if (view === tab) return;
-    focusViewHeading.current = true;
+    pendingDestination.current = destination;
     setView(tab);
   }
 
@@ -211,12 +232,12 @@ export default function DashboardPage() {
       const timing = overdue
         ? (kmLeft!==null && kmLeft<=0 ? `Limite ultrapassado em ${number(Math.abs(kmLeft))} km.` : `Atrasada há ${Math.abs(days)} dia${Math.abs(days)===1?"":"s"}.`)
         : [days>=0?`Faltam ${days} dia${days===1?"":"s"}.`:"",kmLeft!==null&&kmLeft>0?`${number(kmLeft)} km restantes.`:""].filter(Boolean).join(" ");
-      items.push({id:`maintenance-${item.id}`,severity:overdue?"urgent":"warning",title:item.title,text:timing,target:"manutencoes"});
+      items.push({id:item.id,severity:overdue?"urgent":"warning",title:item.title,text:timing,target:"manutencoes",destination:`servico-${item.id}`});
     }
     if(oil.due==="overdue" || oil.due==="soon") {
       const overdue=oil.due==="overdue";
       const timing=[oil.daysRemaining!==null?`${overdue&&oil.daysRemaining<0?`${Math.abs(oil.daysRemaining)} dias de atraso`:`${oil.daysRemaining} dias restantes`}`:"",oil.kmRemaining!==null?`${oil.kmRemaining<=0?`${number(Math.abs(oil.kmRemaining))} km acima do limite`:`${number(oil.kmRemaining)} km restantes`}`:""].filter(Boolean).join(" • ");
-      items.push({id:"oil-change",severity:overdue?"urgent":"warning",title:overdue?"Troca de óleo vencida":"Troca de óleo próxima",text:timing||"Confira o intervalo cadastrado.",target:"garagem"});
+      items.push({id:"oil-change",severity:overdue?"urgent":"warning",title:overdue?"Troca de óleo vencida":"Troca de óleo próxima",text:timing||"Confira o intervalo cadastrado.",target:"garagem",destination:"dados-oleo"});
     }
     return items.sort((a,b)=>a.severity===b.severity?0:a.severity==="urgent"?-1:1);
   },[pending,data.vehicle.mileage,data.vehicle.notificationDaysBefore,oil]);
@@ -233,6 +254,23 @@ export default function DashboardPage() {
   async function persistVehicle(vehicle: Vehicle) {
     await api("/api/vehicle", { method: "PUT", body: JSON.stringify(vehicle) });
     setSavedOilKey(oilLookupKey(vehicle));
+  }
+
+  async function saveReminderSettings(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingReminderSettings) return;
+    const days = Number(new FormData(event.currentTarget).get("days"));
+    if (!Number.isInteger(days) || days < 1 || days > 90) return;
+    setSavingReminderSettings(true);
+    try {
+      await persistVehicle({ ...data.vehicle, notificationDaysBefore: days });
+      setData(current => ({ ...current, vehicle: { ...current.vehicle, notificationDaysBefore: days } }));
+      notify("Preferência salva");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Não foi possível salvar a preferência.");
+    } finally {
+      setSavingReminderSettings(false);
+    }
   }
 
   async function saveVehicle(event:FormEvent<HTMLFormElement>) {
@@ -496,12 +534,24 @@ export default function DashboardPage() {
   return <div className="app-shell">
     <aside className="sidebar">
       <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
-      <nav>{[["inicio","⌂","Visão geral"],["alertas","●","Notificações"],["manutencoes","⌁","Manutenções"],["pecas","◇","Peças salvas"],["garagem","▧","Minha garagem"],["comunidade","☷","Comunidade"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} aria-current={view===id?"page":undefined} onClick={()=>id==="comunidade"?openViewAtTop(id):setView(id)}><span aria-hidden="true">{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b className="nav-count">{alerts.length}</b>:null}</button>)}</nav>
+      <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView}/>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
       <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>
     </aside>
     <main className="main-content">
-      <header className="topbar"><div><p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p><h1 ref={viewHeading} tabIndex={-1}>{view==="inicio"?"Olá! Vamos cuidar do seu carro?":view==="alertas"?"Seus avisos importantes":view==="manutencoes"?"Seu plano de cuidados":view==="pecas"?"Sua lista de peças":view==="comunidade"?"Comunidade":"Tudo sobre o seu carro"}</h1></div><div className="topbar-actions"><button className="notification-button" aria-label="Abrir notificações" onClick={()=>setView("alertas")}>♢{alerts.length>0&&<b>{alerts.length}</b>}</button><span className="cloud-badge">● Sincronizado</span></div></header>
+      <header className="topbar">
+        <div>
+          <p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p>
+          <h1 id="titulo-do-painel" tabIndex={-1}>{dashboardTitles[view]}</h1>
+        </div>
+        <div className="topbar-actions">
+          <button type="button" className="notification-button" aria-label="Abrir alertas de serviços"
+            onClick={() => openView("manutencoes", "alertas-servicos")}>
+            ♢{alerts.length > 0 && <b>{alerts.length}</b>}
+          </button>
+          <span className="cloud-badge">● Sincronizado</span>
+        </div>
+      </header>
 
       {view==="inicio"&&<>
         <section className="hero-card">
@@ -524,11 +574,11 @@ export default function DashboardPage() {
         </section>
         <div className="stats">
           <SummaryCard icon="⌁" label="Próxima manutenção" value={next ? dateLabel(next.date) : "Nenhuma"}
-            detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openViewAtTop("manutencoes")}/>
+            detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openView("manutencoes")}/>
           <SummaryCard icon="✓" label="Serviços concluídos" value={data.maintenance.filter(item => item.done).length}
-            detail="no seu histórico" onClick={() => openViewAtTop("manutencoes")}/>
+            detail="no seu histórico" onClick={() => openView("manutencoes")}/>
           <SummaryCard icon="◇" label="Peças salvas" value={data.parts.length}
-            detail={`${money(partsTotal)} na lista`} onClick={() => openViewAtTop("pecas")}/>
+            detail={`${money(partsTotal)} na lista`} onClick={() => openView("pecas")}/>
         </div>
         <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div><span>{item.category}</span></div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
         <section className={`panel oil-card ${oil.due}`}>
@@ -544,10 +594,34 @@ export default function DashboardPage() {
         </section>
       </>}
 
-      {view==="alertas"&&<section><SectionIntro eyebrow="CENTRAL DE NOTIFICAÇÕES" title="Notificações" text={`Os avisos consideram data, quilometragem e uma antecedência de ${data.vehicle.notificationDaysBefore||7} dias.`}/><PushControls/>{alerts.length?<div className="alert-list">{alerts.map(item=><article className={`alert-card ${item.severity}`} key={item.id}><span>{item.severity==="urgent"?"!":"◷"}</span><div><strong>{item.title}</strong><p>{item.text}</p></div><button onClick={()=>setView(item.target)}>Ver detalhes</button></article>)}</div>:<Empty icon="✓" title="Nenhum aviso pendente" text="Suas manutenções estão dentro dos limites cadastrados."/>}<section className="panel notification-settings"><div><p className="eyebrow">PREFERÊNCIAS</p><h3>Quando avisar</h3><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div><label>Antecedência<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/><span>dias</span></label><button className="primary-button" onClick={async()=>{try{await persistVehicle(data.vehicle);notify("Preferência salva")}catch(error){notify(error instanceof Error?error.message:"Falha ao salvar")}}}>Salvar preferência</button></section></section>}
-
       {view === "manutencoes" && <section>
-        <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Manutenções" text="Organize os próximos serviços e mantenha um histórico do que já foi feito." button="+ Nova manutenção" onClick={() => setModal("maintenance")}/>
+        <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Serviços" text="Acompanhe os alertas, agende manutenções e consulte seu histórico."
+          button="+ Nova manutenção" onClick={() => setModal("maintenance")}/>
+        <section className="service-alerts" aria-labelledby="alertas-servicos">
+          <h3 id="alertas-servicos" tabIndex={-1}>Alertas de manutenção</h3>
+          {alerts.length > 0 ? <div className="alert-list">
+            {alerts.map(item => <article className={`alert-card ${item.severity}`} key={item.id}>
+              <span aria-hidden="true">{item.severity === "urgent" ? "!" : "◷"}</span>
+              <div><strong>{item.title}</strong><p>{item.text}</p></div>
+              <button type="button" onClick={() => openView(item.target, item.destination)}>Ver detalhes</button>
+            </article>)}
+          </div> : <p className="service-alert-empty">Nenhum aviso pendente.</p>}
+          <details className="panel service-alert-preferences" open={reminderSettingsOpen}
+            onToggle={event => setReminderSettingsOpen(event.currentTarget.open)}>
+            <summary>Preferências de avisos</summary>
+            {reminderSettingsOpen && <>
+              <PushControls/>
+              <form className="notification-settings" onSubmit={saveReminderSettings}>
+                <div><h4>Quando avisar</h4><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div>
+                <label>Antecedência<input name="days" type="number" min="1" max="90" step="1" required
+                  key={data.vehicle.notificationDaysBefore} defaultValue={data.vehicle.notificationDaysBefore || 7}/><span>dias</span></label>
+                <button className="primary-button" disabled={savingReminderSettings}>
+                  {savingReminderSettings ? "Salvando…" : "Salvar preferência"}
+                </button>
+              </form>
+            </>}
+          </details>
+        </section>
         <div className="parts-total"><span>Gasto registrado neste mês</span><strong>{money(monthlySpend)}</strong></div>
         <div className="item-list">
           {data.maintenance.length ? data.maintenance.map(item => <article id={`servico-${item.id}`} tabIndex={-1}
@@ -664,7 +738,7 @@ export default function DashboardPage() {
       </section>}
     </main>
 
-    <nav className="mobile-nav">{[["inicio","⌂","Início"],["alertas","●","Alertas"],["manutencoes","⌁","Serviços"],["pecas","◇","Peças"],["garagem","▧","Garagem"],["comunidade","☷","Comunidade"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} aria-current={view===id?"page":undefined} onClick={()=>id==="comunidade"?openViewAtTop(id):setView(id)}><span aria-hidden="true">{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b>{alerts.length}</b>:null}</button>)}</nav>
+    <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView} mobile/>
 
     {modal==="maintenance"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addMaintenance}><div className="modal-head"><div><p className="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Serviço<input required placeholder="Ex.: Troca de óleo" value={maintenanceForm.title} onChange={e=>setMaintenanceForm({...maintenanceForm,title:e.target.value})}/></label><div className="form-grid"><label>Data prevista<input required type="date" value={maintenanceForm.date} onChange={e=>setMaintenanceForm({...maintenanceForm,date:e.target.value})}/></label><label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage} onChange={e=>setMaintenanceForm({...maintenanceForm,mileage:e.target.value})}/></label><label>Categoria<select value={maintenanceForm.category} onChange={e=>setMaintenanceForm({...maintenanceForm,category:e.target.value})}>{["Motor","Freios","Pneus","Elétrica","Suspensão","Documentação","Outro"].map(x=><option key={x}>{x}</option>)}</select></label><label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost} onChange={e=>setMaintenanceForm({...maintenanceForm,cost:e.target.value})}/></label></div><label>Observações<textarea rows={3} value={maintenanceForm.notes} onChange={e=>setMaintenanceForm({...maintenanceForm,notes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar manutenção</button></div></form></div>}
 
@@ -734,6 +808,21 @@ export default function DashboardPage() {
     )}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </div>;
+}
+
+function DashboardNavigation({ view, alertCount, onSelect, mobile = false }: {
+  view: DashboardView; alertCount: number; onSelect: (view: DashboardView) => void; mobile?: boolean;
+}) {
+  return <nav className={mobile ? "mobile-nav" : undefined} aria-label="Navegação do MyCar">
+    {dashboardTabs.map(({ id, icon, label, desktop }) => (
+      <button key={id} type="button" className={view === id ? "active" : ""} aria-current={view === id ? "page" : undefined}
+        onClick={() => onSelect(id)}>
+        <span aria-hidden="true">{icon}</span>{mobile ? label : desktop}
+        {id === "manutencoes" && alertCount > 0 && <b className={mobile ? undefined : "nav-count"}
+          aria-label={`${alertCount} alertas de manutenção`}>{alertCount}</b>}
+      </button>
+    ))}
+  </nav>;
 }
 
 function SummaryCard({ icon, label, value, detail, onClick }: {
