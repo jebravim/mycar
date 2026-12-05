@@ -45,7 +45,7 @@ const claimReminders = `
       ) AS candidate
       ORDER BY overdue DESC NULLS LAST, date NULLS LAST, service_id LIMIT 1
     ) AS due
-    WHERE subscription.last_sent_on IS DISTINCT FROM clock.today
+    WHERE subscription.maintenance_alerts AND subscription.last_sent_on IS DISTINCT FROM clock.today
     ORDER BY subscription.last_sent_on NULLS FIRST, subscription.endpoint
     LIMIT 60
     FOR UPDATE OF subscription SKIP LOCKED

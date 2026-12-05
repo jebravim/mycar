@@ -1,4 +1,3 @@
-import { dbQuery } from "@/lib/db";
 import { isCommunityId, maxCommunityPhotoBytes } from "@/lib/community";
 import { auth } from "@/lib/auth/server";
 import { decodeJpeg } from "@/lib/uploaded-photo";
@@ -35,9 +34,4 @@ export function communityPage<T extends { id: string; createdAt: string }>(rows:
 
 export function communityPhoto(value: unknown) {
   return decodeJpeg(value, maxCommunityPhotoBytes);
-}
-
-export async function communityPostExists(id: string) {
-  const { rowCount } = await dbQuery("SELECT 1 FROM community_posts WHERE id=$1", [id]);
-  return Boolean(rowCount);
 }

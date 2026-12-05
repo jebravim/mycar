@@ -30,7 +30,7 @@ export async function removeDevicePush() {
   if (deleted.every(result => result.status === "rejected")) throw new Error("Não foi possível desativar os avisos.");
 }
 
-export function PushControls() {
+export function PushControls({ kind = "maintenance" }: { kind?: "maintenance" | "community" }) {
   const [setup, setSetup] = useState<{ registration: ServiceWorkerRegistration; key: Uint8Array<ArrayBuffer> } | null>(null);
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -54,29 +54,30 @@ export function PushControls() {
       .then(async ([registration, data]) => {
         const subscription = await registration.pushManager.getSubscription();
         const active = subscription && Notification.permission === "granted"
-          ? (await pushApi("POST", { endpoint: subscription.endpoint })).active === true : false;
+          ? (await pushApi("POST", { endpoint: subscription.endpoint, kind })).active === true : false;
         if (cancelled) return;
         setSetup({ registration, key: applicationServerKey(data.publicKey) });
         setActive(active);
       })
       .catch(error => { if (!cancelled) setMessage(error instanceof Error ? error.message : "Avisos indisponíveis."); });
     return () => { cancelled = true; };
-  }, []);
+  }, [kind]);
 
   async function toggle() {
     if (!setup || busy) return;
     setMessage("");
     setBusy(true);
     try {
+      const currentSubscription = await setup.registration.pushManager.getSubscription();
       if (active) {
-        await removeDevicePush();
+        if (currentSubscription) await pushApi("PATCH", { endpoint: currentSubscription.endpoint, kind });
         setActive(false);
         setMessage("Avisos desativados neste dispositivo.");
       } else {
-        const subscription = await setup.registration.pushManager.subscribe({
+        const subscription = currentSubscription ?? await setup.registration.pushManager.subscribe({
           userVisibleOnly: true, applicationServerKey: setup.key,
         });
-        await pushApi("PUT", subscription.toJSON());
+        await pushApi("PUT", { ...subscription.toJSON(), kind });
         setActive(true);
         setMessage("Avisos ativados neste dispositivo.");
       }
@@ -92,7 +93,7 @@ export function PushControls() {
   return <section className="panel push-settings">
     <div>
       <h3>Avisos com o app fechado</h3>
-      <p>Receba lembretes de serviços e trocas de óleo neste dispositivo.</p>
+      <p>{kind === "community" ? "Receba avisos quando alguém responder às suas publicações." : "Receba lembretes de serviços e trocas de óleo neste dispositivo."}</p>
       <p role="status">{message || (active ? "Avisos ativados." : "")}</p>
     </div>
     <button type="button" className="dark-button" onClick={toggle} disabled={!setup || busy}>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { communityLink, communityVehicle, isCommunityTopic } from "../lib/community.ts";
+import { communityDiscussionUrl, communityLink, communitySearchWords, communityVehicle, isCommunityTopic } from "../lib/community.ts";
 
 test("o vínculo do veículo usa somente a identificação do modelo", () => {
   const vehicle = { brand: "Audi", model: "A3", year: 2011, engine: "2.0 TFSI", plate: "ABC1D23", mileage: 127500 };
@@ -14,4 +14,10 @@ test("o feed aceita assuntos conhecidos e links da web sem credenciais", () => {
   assert.equal(communityLink("https://example.org/peca"), "https://example.org/peca");
   assert.equal(communityLink("https://user:senha@example.org"), null);
   assert.equal(communityLink("javascript:alert(1)"), null);
+});
+
+test("a busca ignora acentos e o aviso mantém o destino da conversa", () => {
+  assert.deepEqual(communitySearchWords("  AUDI   Óleo  5W-40 "), ["audi", "oleo", "5w-40"]);
+  assert.equal(communityDiscussionUrl({ postId: "publication", commentId: "reply" }),
+    "/dashboard?view=comunidade&post=publication&comment=reply");
 });

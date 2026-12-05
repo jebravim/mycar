@@ -31,12 +31,26 @@ export type CommunityPost = {
   comments: number;
   liked: boolean;
   saved: boolean;
+  acceptedCommentId?: string | null;
   recommendedPart?: CommunityPart | null;
   recommendedPartSaved?: boolean;
 };
 export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean };
 export type CommunityPage<T> = { items: T[]; next: string | null };
+export type CommunityDiscussion = { postId: string; commentId?: string };
+export type CommunityQuestion = { text: string };
+export type CommunityReplyNotice = { commentId: string; postId: string; author: string; body: string; createdAt: string; read: boolean };
 export const maxCommunityPhotoBytes = 600_000;
+
+export function communitySearchWords(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+}
+
+export function communityDiscussionUrl(discussion: CommunityDiscussion) {
+  const params = new URLSearchParams({ view: "comunidade", post: discussion.postId });
+  if (discussion.commentId) params.set("comment", discussion.commentId);
+  return "/dashboard?" + params;
+}
 
 export function isCommunityTopic(value: unknown): value is CommunityTopic {
   return communityTopics.some(topic => topic.id === value);

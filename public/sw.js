@@ -49,7 +49,7 @@ self.addEventListener("push", (event) => {
     body: data.body || "Há um lembrete no MyCar.",
     icon: "/icons/icon-192.png",
     badge: "/icons/badge-96.png",
-    tag: "mycar-maintenance",
+    tag: data.tag || "mycar-maintenance",
     data: { url: data.url },
   }));
 });

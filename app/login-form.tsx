@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth/client";
 
-export default function LoginForm() {
+export default function LoginForm({ destination }: { destination: string }) {
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [name, setName] = useState("");
@@ -23,7 +23,7 @@ export default function LoginForm() {
         ? await authClient.signIn.email({ email, password, rememberMe })
         : await authClient.signUp.email({ name: name.trim() || "Motorista", email, password });
       if (result.error) throw new Error(result.error.message || "Não foi possível entrar");
-      router.push("/dashboard");
+      router.push(destination);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Confira seus dados e tente novamente.");

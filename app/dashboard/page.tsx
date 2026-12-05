@@ -10,7 +10,7 @@ import { Community } from "@/app/community";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { summarizeServiceCosts, type ServicePart, type ServiceReceipt } from "@/lib/maintenance-details";
-import { communityVehicle } from "@/lib/community";
+import { communityVehicle, isCommunityId, type CommunityDiscussion, type CommunityQuestion } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, preparePhotoAsJpeg, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
 import { maxPartPhotoBytes } from "@/lib/uploaded-photo";
@@ -116,6 +116,10 @@ export default function DashboardPage() {
   const [data,setData] = useState<DashboardData>(emptyData);
   const [view,setView] = useState<DashboardView>(defaultView);
   const pendingDestination = useRef("");
+  const communityScroll = useRef<number | null>(null);
+  const [communityVisited, setCommunityVisited] = useState(false);
+  const [communityQuestion, setCommunityQuestion] = useState<CommunityQuestion | null>(null);
+  const [communityDiscussion, setCommunityDiscussion] = useState<CommunityDiscussion | null>(null);
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
@@ -167,20 +171,35 @@ export default function DashboardPage() {
     const requestedView = params.get("view");
     const tab = requestedView === "inicio" ? "garagem" : dashboardTabs.find(item => item.id === requestedView)?.id;
     const service = params.get("service");
+    const postId = params.get("post");
+    const commentId = params.get("comment");
     if (requestedView === "alertas" || tab === "manutencoes") {
       pendingDestination.current = service ? "servico-" + service : requestedView === "alertas" ? "alertas-servicos" : "titulo-do-painel";
       setView("manutencoes");
     } else if (tab) {
-      pendingDestination.current = tab === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
+      if (tab === "comunidade" && isCommunityId(postId)) {
+        setCommunityDiscussion({ postId, ...(isCommunityId(commentId) ? { commentId } : {}) });
+      } else {
+        pendingDestination.current = tab === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
+      }
       setView(tab);
     }
   }, []);
 
   useEffect(() => {
+    if (!loading && view === "comunidade") setCommunityVisited(true);
+  }, [view, loading]);
+
+  useEffect(() => {
     if (loading || !pendingDestination.current) return;
     const destination = pendingDestination.current;
     pendingDestination.current = "";
-    focusDashboardDestination(destination);
+    if (view === "comunidade" && destination === "titulo-do-painel" && communityScroll.current !== null) {
+      document.getElementById(destination)?.focus({ preventScroll: true });
+      window.scrollTo({ top: communityScroll.current, behavior: "instant" });
+    } else {
+      focusDashboardDestination(destination);
+    }
   }, [view, loading]);
 
   function openView(tab: DashboardView, destination = "titulo-do-painel") {
@@ -188,8 +207,14 @@ export default function DashboardPage() {
       focusDashboardDestination(destination);
       return;
     }
+    if (view === "comunidade") communityScroll.current = window.scrollY;
     pendingDestination.current = destination;
     setView(tab);
+  }
+
+  function askCommunity(text: string) {
+    setCommunityQuestion({ text });
+    openView("comunidade", "comunidade-pergunta");
   }
 
   function notify(message:string) { setToast(message); window.setTimeout(()=>setToast(""),2600); }
@@ -750,6 +775,9 @@ export default function DashboardPage() {
       {view === "manutencoes" && <section>
         <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Serviços" text="Acompanhe os alertas, agende manutenções e consulte seu histórico."
           button="+ Nova manutenção" onClick={() => openMaintenanceForm()}/>
+        <div className="community-question-entry">
+          <button type="button" className="ghost-button" onClick={() => askCommunity("Tenho uma dúvida sobre manutenção. ")}>Perguntar à comunidade</button>
+        </div>
         <section className="service-alerts" aria-labelledby="alertas-servicos">
           <h3 id="alertas-servicos" tabIndex={-1}>Alertas de manutenção</h3>
           {alerts.length > 0 ? <div className="alert-list">
@@ -824,6 +852,9 @@ export default function DashboardPage() {
         <section>
           <SectionIntro eyebrow="MINHAS PEÇAS" title="Peças salvas" text="Organize as peças que você já tem e as que quer comprar."
             button="+ Salvar peça" onClick={() => openPartForm()}/>
+          <div className="community-question-entry">
+            <button type="button" className="ghost-button" onClick={() => askCommunity("Tenho uma dúvida sobre uma peça. ")}>Perguntar à comunidade</button>
+          </div>
           <div className="parts-filters" role="group" aria-label="Filtrar peças">
             {partFilters.map(filter => <button key={filter.id} type="button" aria-pressed={partsFilter === filter.id}
               onClick={() => setPartsFilter(filter.id)}>{filter.label}</button>)}
@@ -874,8 +905,11 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {view==="comunidade" && <Community vehicle={communityVehicle(data.vehicle)}
-        parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>}
+      {(view === "comunidade" || communityVisited) && <div hidden={view !== "comunidade"}>
+        <Community active={view === "comunidade"} vehicle={communityVehicle(data.vehicle)} question={communityQuestion}
+          initialDiscussion={communityDiscussion}
+          parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>
+      </div>}
 
       {view === "garagem" && <section className="garage-editor" aria-labelledby="dados-veiculo">
         <div className="section-intro"><div>
