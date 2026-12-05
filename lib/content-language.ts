@@ -1,30 +1,26 @@
-const insults = new Set([
-  "arrombada", "arrombadas", "arrombado", "arrombados", "babaca", "babacas", "boceta", "bocetas",
-  "bosta", "bostas", "burra", "burro", "burros", "burras",
-  "caralho", "caralhos", "corna", "corno", "cornos", "cuzada", "cuzado", "cuzao", "cuzoes",
-  "escroto", "escrota", "fdp", "foda", "fodase", "foder", "fodido", "fodida", "idiota", "idiotas",
-  "imbecil", "imbecis", "merda", "merdas", "otaria", "otario", "otarios", "piranha", "porra", "porras",
-  "pqp", "puta", "putaria", "putas", "puto", "putos", "retardada", "retardado", "trouxa", "trouxas",
-  "vadia", "vadias", "vagabunda", "vagabundo", "vaitomarnocu", "viado", "vsf", "vtnc",
-  "asshole", "assholes", "bitch", "bitches", "fuck", "fucking", "motherfucker", "shit",
+const severeInsults = new Set([
+  "arrombada", "arrombadas", "arrombado", "arrombados", "boceta", "bocetas", "caralho", "caralhos",
+  "cuzada", "cuzado", "cuzao", "cuzoes", "fdp", "fodase", "foder", "fodido", "fodida",
+  "porra", "porras", "pqp", "puta", "putaria", "putas", "vaitomarnocu", "viado", "vsf", "vtnc",
+  "fuck", "fucking", "motherfucker",
 ]);
 
 const typedSubstitutions: Record<string, string> = {
   "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s",
 };
 const withoutRepetitions = (value: string) => value.replace(/(.)\1+/g, "$1");
-const condensedInsults = new Set(Array.from(insults, withoutRepetitions));
-const maskedInsult = /\b(?:p[.*]+rra|m[.*]+rda|c[.*]+ralho|p[.*]+ta|f[.*]+da|b[.*]+sta)\b/;
-const insultPhrases = /\b(?:vai\s+(?:se\s+foder|tomar\s+no\s+cu)|(?:seu|sua|voce\s+e(?:\s+(?:um|uma))?)\s+(?:veado|animal))\b/;
-const vehicleTerms = /\b(?:burro\s+d[aeo]\s+(?:partida|freio|embreagem)|(?:ponto|ignicao)(?:\s+de\s+ignicao)?\s+retardad[ao]|(?:carro|veiculo|porta|porta[- ]malas|trava|fechadura|vidro)(?:\s+(?:foi|ficou|esta|estava))?\s+arrombad[ao])\b/g;
+const condensedInsults = new Set(Array.from(severeInsults, withoutRepetitions));
+const maskedInsult = /\b(?:p[.*]+rra|c[.*]+ralho|p[.*]+ta|f[.*]+da[ -]?se)\b/;
+const insultPhrases = /\b(?:foda\s+se|vai\s+(?:se\s+foder|tomar\s+no\s+cu)|(?:seu|sua|voce\s+e(?:\s+(?:um|uma))?)\s+(?:veado|retardad[ao]))\b/;
+const vehicleBreakIns = /\b(?:carro|veiculo|porta|porta[- ]malas|trava|fechadura|vidro)s?(?:\s+(?:foi|foram|ficou|esta|estava))?\s+arrombad[ao]s?\b/g;
 
 function isInsult(word: string) {
-  return insults.has(word) || (/(.)\1{2}/.test(word) && condensedInsults.has(withoutRepetitions(word)));
+  return severeInsults.has(word) || (/(.)\1{2}/.test(word) && condensedInsults.has(withoutRepetitions(word)));
 }
 
 export function hasInsults(value: unknown) {
   if (typeof value !== "string" || !value) return false;
-  const normalized = value.normalize("NFKD").toLowerCase().replace(/[\p{M}\p{Cf}]/gu, "").replace(vehicleTerms, " ");
+  const normalized = value.normalize("NFKD").toLowerCase().replace(/[\p{M}\p{Cf}]/gu, "").replace(vehicleBreakIns, " ");
   if (maskedInsult.test(normalized)) return true;
 
   const tokens = Array.from(normalized.matchAll(/[\p{L}\p{N}@$]+/gu), match => ({
