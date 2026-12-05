@@ -37,3 +37,9 @@ test("mantém centavos e separador de milhar em preços manuais", () => {
   assert.equal(parsePartPrice("2890.5"), 2890.5);
   assert.equal(parsePartPrice("6x de R$ 479,81"), null);
 });
+test("aceita custo zero quando registrado sem confundir um campo vazio com preço", () => {
+  assert.equal(parsePartPrice("0,00", { allowZero: true }), 0);
+  assert.equal(parsePartPrice("", { allowZero: true }), null);
+  assert.equal(parsePartPrice("-1,00", { allowZero: true }), null);
+  assert.equal(parsePartPrice("0,00"), null);
+});

@@ -5,22 +5,29 @@ import { requireUserId } from "@/lib/session";
 
 export const maxDuration = 20;
 
+function optionalProductUrl(value: unknown) {
+  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return "";
+  return productUrl(value).href;
+}
+
 export async function POST(request: Request) {
   const userId = await requireUserId();
   if (!userId) return Response.json({ error: "Não autorizado" }, { status: 401 });
-  const body = await request.json();
-  if (typeof body.name !== "string" || !body.name.trim()) return Response.json({ error: "Informe o nome da peça." }, { status: 400 });
+  const body = await request.json().catch(() => null);
+  if (typeof body?.name !== "string" || !body.name.trim()) return Response.json({ error: "Informe o nome da peça." }, { status: 400 });
+  if (typeof body.store !== "string" || !body.store.trim()) return Response.json({ error: "Informe o nome da loja ou da pessoa." }, { status: 400 });
   let url: string;
-  try { url = productUrl(body.url).href; }
-  catch { return Response.json({ error: "Informe o link público do produto." }, { status: 400 }); }
-  const price = parsePartPrice(body.price);
-  if (body.price !== undefined && body.price !== "" && body.price !== 0 && price === null) {
+  try { url = optionalProductUrl(body.url); }
+  catch { return Response.json({ error: "O link informado precisa ser um endereço público válido." }, { status: 400 }); }
+  const price = parsePartPrice(body.price, { allowZero: true });
+  if (price === null) {
     return Response.json({ error: "Informe um preço válido em reais." }, { status: 400 });
   }
   const result = await dbQuery<{ id: string }>(
-    `INSERT INTO parts (user_id,name,url,price,store,image_url,notes,price_source)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-    [userId, body.name.trim().slice(0,160), url, price ?? 0, String(body.store||"").slice(0,100), String(body.image||"").slice(0,2000), String(body.notes||"").slice(0,500), price !== null && body.priceSource === "automatic" ? "automatic" : "manual"]
+    `INSERT INTO parts (user_id,name,url,price,store,image_url,notes,price_source,owned,price_recorded)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE) RETURNING id`,
+    [userId, body.name.trim().slice(0,160), url, price, body.store.trim().slice(0,100), String(body.image||"").slice(0,2000), String(body.notes||"").slice(0,500),
+      url && price > 0 && body.priceSource === "automatic" ? "automatic" : "manual", body.owned === true]
   );
   return Response.json({ id: result.rows[0].id }, { status: 201 });
 }
@@ -33,11 +40,19 @@ export async function PATCH(request: Request) {
     return Response.json({ error: "Peça inválida." }, { status: 400 });
   }
   const id = body.id;
+  if (body.action === "owned") {
+    if (typeof body.owned !== "boolean") return Response.json({ error: "Informe se você já tem a peça." }, { status: 400 });
+    const updated = await dbQuery<{ owned: boolean }>(
+      "UPDATE parts SET owned = $3 WHERE id::text = $1 AND user_id = $2 RETURNING owned",
+      [id, userId, body.owned],
+    );
+    return updated.rows[0] ? Response.json(updated.rows[0]) : Response.json({ error: "Peça não encontrada." }, { status: 404 });
+  }
   if (body.action === "edit") {
     if (typeof body.expectedUrl !== "string") {
       return Response.json({ error: "Abra a edição novamente para atualizar essa peça." }, { status: 400 });
     }
-    const changes: [column: string, value: string | number][] = [];
+    const changes: [column: string, value: string | number | boolean][] = [];
     for (const [field, column, maxLength] of [
       ["name", "name", 160], ["store", "store", 100], ["notes", "notes", 500], ["image", "image_url", 2000],
     ] as const) {
@@ -46,19 +61,31 @@ export async function PATCH(request: Request) {
       if (typeof value !== "string" || (field === "name" && !value.trim())) {
         return Response.json({ error: field === "name" ? "Informe o nome da peça." : "Os dados da peça são inválidos." }, { status: 400 });
       }
+      if (field === "store" && !value.trim()) {
+        return Response.json({ error: "Informe o nome da loja ou da pessoa." }, { status: 400 });
+      }
       if (field === "image" && value && !/^https?:\/\//i.test(value)) {
         return Response.json({ error: "O endereço da imagem não é válido." }, { status: 400 });
       }
-      changes.push([column, (field === "name" ? value.trim() : value).slice(0, maxLength)]);
+      changes.push([column, (field === "name" || field === "store" ? value.trim() : value).slice(0, maxLength)]);
     }
+    let url = body.expectedUrl;
     if (Object.hasOwn(body, "url")) {
-      try { changes.push(["url", productUrl(body.url).href]); }
-      catch { return Response.json({ error: "Informe o link público do produto." }, { status: 400 }); }
+      try { url = optionalProductUrl(body.url); }
+      catch { return Response.json({ error: "O link informado precisa ser um endereço público válido." }, { status: 400 }); }
+      changes.push(["url", url]);
+    }
+    if (Object.hasOwn(body, "owned")) {
+      if (typeof body.owned !== "boolean") return Response.json({ error: "Informe se você já tem a peça." }, { status: 400 });
+      changes.push(["owned", body.owned]);
     }
     if (Object.hasOwn(body, "price")) {
-      const price = body.price === 0 ? 0 : parsePartPrice(body.price);
+      const price = parsePartPrice(body.price, { allowZero: true });
       if (price === null) return Response.json({ error: "Informe um preço válido em reais." }, { status: 400 });
-      changes.push(["price", price], ["price_source", price > 0 && body.priceSource === "automatic" ? "automatic" : "manual"]);
+      changes.push(["price", price], ["price_recorded", price > 0 || body.priceRecorded === true],
+        ["price_source", url && price > 0 && body.priceSource === "automatic" ? "automatic" : "manual"]);
+    } else if (!url && body.expectedUrl) {
+      changes.push(["price_source", "manual"]);
     }
     if (!changes.length) return Response.json({ error: "Nenhuma alteração para salvar." }, { status: 400 });
 
@@ -66,17 +93,17 @@ export async function PATCH(request: Request) {
     const updated = await dbQuery(
       `UPDATE parts SET ${assignments}
        WHERE id::text = $1 AND user_id = $2 AND url = $3
-       RETURNING id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source`,
+       RETURNING id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded`,
       [id, userId, body.expectedUrl, ...changes.map(([, value]) => value)],
     );
     if (!updated.rows[0]) return Response.json({ error: "A peça foi removida ou mudou de link. Abra a lista novamente." }, { status: 404 });
     return Response.json(updated.rows[0]);
   }
   if (body.action === "manual") {
-    const price = parsePartPrice(body.price);
+    const price = parsePartPrice(body.price, { allowZero: true });
     if (price === null) return Response.json({ error: "Informe um preço válido em reais." }, { status: 400 });
-    const updated = await dbQuery<{ price: number; price_source: string }>(
-      "UPDATE parts SET price = $3, price_source = 'manual' WHERE id::text = $1 AND user_id = $2 RETURNING price::float8, price_source",
+    const updated = await dbQuery<{ price: number; price_source: string; price_recorded: boolean }>(
+      "UPDATE parts SET price = $3, price_source = 'manual', price_recorded = TRUE WHERE id::text = $1 AND user_id = $2 RETURNING price::float8, price_source, price_recorded",
       [id, userId, price],
     );
     if (!updated.rows[0]) return Response.json({ error: "Peça não encontrada." }, { status: 404 });
@@ -84,22 +111,23 @@ export async function PATCH(request: Request) {
   }
   if (body.action !== "refresh") return Response.json({ error: "Ação inválida." }, { status: 400 });
 
-  const { rows: [part] } = await dbQuery<{ url: string; price: string | null; price_source: string }>(
-    "SELECT url, price, price_source FROM parts WHERE id::text = $1 AND user_id = $2",
+  const { rows: [part] } = await dbQuery<{ url: string; price: string | null; price_source: string; price_recorded: boolean }>(
+    "SELECT url, price, price_source, price_recorded FROM parts WHERE id::text = $1 AND user_id = $2",
     [id, userId],
   );
   if (!part) return Response.json({ error: "Peça não encontrada." }, { status: 404 });
+  if (!part.url) return Response.json({ error: "Adicione um link à peça para consultar o preço da loja." }, { status: 422 });
   let preview;
   try { preview = await fetchProductPreview(part.url); }
   catch { return Response.json({ error: "Não consegui consultar a loja agora. Tente novamente ou informe o preço." }, { status: 422 }); }
   if (preview.price === null) return Response.json({ error: partPriceMessage(preview.status) }, { status: 422 });
 
-  const updated = await dbQuery<{ price: number; price_source: string }>(
-    `UPDATE parts SET price = $3, price_source = 'automatic'
+  const updated = await dbQuery<{ price: number; price_source: string; price_recorded: boolean }>(
+    `UPDATE parts SET price = $3, price_source = 'automatic', price_recorded = TRUE
       WHERE id::text = $1 AND user_id = $2 AND url = $4
-        AND price IS NOT DISTINCT FROM $5 AND price_source IS NOT DISTINCT FROM $6
-      RETURNING price::float8, price_source`,
-    [id, userId, preview.price, part.url, part.price, part.price_source],
+        AND price IS NOT DISTINCT FROM $5 AND price_source IS NOT DISTINCT FROM $6 AND price_recorded = $7
+      RETURNING price::float8, price_source, price_recorded`,
+    [id, userId, preview.price, part.url, part.price, part.price_source, part.price_recorded],
   );
   if (!updated.rows[0]) return Response.json({ error: "A peça mudou durante a consulta. Tente novamente." }, { status: 409 });
   return Response.json(updated.rows[0]);

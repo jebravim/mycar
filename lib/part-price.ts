@@ -6,7 +6,7 @@ export type ProductPreview = {
   status: "found" | "missing" | "blocked";
 };
 
-export function parsePartPrice(value: unknown): number | null {
+export function parsePartPrice(value: unknown, { allowZero = false } = {}): number | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const text = String(value).trim().replace(/^R\$\s*/i, "").replace(/[\s\u00a0\u202f]/g, "");
   let amount: number;
@@ -19,7 +19,7 @@ export function parsePartPrice(value: unknown): number | null {
   } else {
     return null;
   }
-  return Number.isFinite(amount) && amount > 0 && amount <= 10_000_000 ? amount : null;
+  return Number.isFinite(amount) && amount >= (allowZero ? 0 : .01) && amount <= 10_000_000 ? amount : null;
 }
 
 export function partPriceMessage(status: ProductPreview["status"]) {

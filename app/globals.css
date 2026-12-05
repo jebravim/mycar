@@ -365,6 +365,35 @@
   cursor: pointer;
 }
 .part-store-link { align-self: flex-start; }
+.parts-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.parts-filters button {
+  min-height: 42px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 750;
+}
+.parts-filters button[aria-pressed="true"] { border-color: #799949; background: #ebf4db; color: #334820; }
+.part-ownership, .modal .part-ownership {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 38px;
+  width: fit-content;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+.part-ownership:has(input:checked) { background: #edf6e2; border-color: #a5be87; }
+.part-ownership input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; accent-color: #477124; }
 .part-price-actions > button { font-size: .79rem; padding: 8px 10px; }
 .part-price-actions > button:disabled { opacity: .58; cursor: wait; }
 .part-price-editor { margin-top: 10px; }

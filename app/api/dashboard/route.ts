@@ -18,7 +18,7 @@ export async function GET() {
       completed_date::text AS "completedDate", completed_mileage AS "completedMileage",
       paid_cost::float8 AS "paidCost", is_oil_change AS "isOilChange"
       FROM maintenance WHERE user_id = $1 ORDER BY done, completed_date DESC NULLS LAST, scheduled_date, created_at`, [userId]),
-    dbQuery("SELECT id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source FROM parts WHERE user_id = $1 ORDER BY created_at DESC", [userId]),
+    dbQuery("SELECT id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded FROM parts WHERE user_id = $1 ORDER BY created_at DESC", [userId]),
   ]);
 
   return Response.json({

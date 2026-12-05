@@ -27,7 +27,15 @@ type Maintenance = {
 type ServiceCompletion = {
   item: Maintenance; completedDate: string; completedMileage: string; paidCost: string; isOilChange: boolean;
 };
-type Part = { id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string };
+type Part = {
+  id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string;
+  owned: boolean; price_recorded: boolean;
+};
+const partFilters = [
+  { id: "all", label: "Todas", total: "Valor total da lista" },
+  { id: "wanted", label: "Quero comprar", total: "Valor das peças a comprar" },
+  { id: "owned", label: "Já tenho", total: "Valor das peças que você tem" },
+] as const;
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
 type CareAlert = {
   id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
@@ -49,7 +57,7 @@ const dashboardTitles: Record<DashboardView, string> = {
 };
 type OilLookupView = MotulOilLookup | { status: "loading" | "unsaved" | "incomplete"; message: string };
 type PriceLookup = { kind: "checking" | "found" | "missing" | "blocked" | "error"; message: string };
-const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", priceSource: "manual", suggestedName: "", suggestedStore: "" };
+const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", owned: false, priceSource: "manual", suggestedName: "", suggestedStore: "" };
 const photoBackgroundOptions = [
   { label: "Verde", value: null, swatch: "#578937" },
   { label: "Azul", value: "#2964a1", swatch: "#2964a1" },
@@ -63,6 +71,8 @@ const emptyData: DashboardData = { vehicle:{
   lastOilChangeDate:"",lastOilChangeMileage:0,notificationDaysBefore:7,
 }, maintenance:[], parts:[] };
 const money = (value:number) => Number(value||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const hasPartPrice = (part: Part) => part.price_recorded || part.price > 0;
+const partPriceInput = (part: Part) => hasPartPrice(part) ? String(part.price).replace(".", ",") : "";
 const number = (value:number) => Number(value||0).toLocaleString("pt-BR");
 const dateLabel = (value:string) => new Date(`${value.slice(0,10)}T12:00:00`).toLocaleDateString("pt-BR",{day:"2-digit",month:"short"});
 
@@ -96,6 +106,7 @@ export default function DashboardPage() {
   const [savingPart, setSavingPart] = useState(false);
   const [editingPart, setEditingPart] = useState<Part | null>(null);
   const [partBusy, setPartBusy] = useState<string | null>(null);
+  const [partsFilter, setPartsFilter] = useState<typeof partFilters[number]["id"]>("all");
   const [priceEdit, setPriceEdit] = useState<{ id: string; value: string } | null>(null);
   const [priceError, setPriceError] = useState<{ id: string; message: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -175,6 +186,8 @@ export default function DashboardPage() {
     item.done && item.completedDate?.startsWith(thisMonth) ? total + (item.paidCost ?? 0) : total, 0);
   const next = pending[0];
   const partsTotal = data.parts.reduce((sum,item)=>sum+Number(item.price||0),0);
+  const visibleParts = partsFilter === "all" ? data.parts : data.parts.filter(item => Boolean(item.owned) === (partsFilter === "owned"));
+  const visiblePartsTotal = visibleParts.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
   const photoIsCutout = isCutoutPhoto(data.vehicle.photo);
   const photoBackground = data.vehicle.photoBackground;
@@ -345,11 +358,12 @@ export default function DashboardPage() {
     setPartForm(part ? {
       ...emptyPartForm,
       name: part.name,
-      url: part.url,
-      price: part.price ? String(part.price).replace(".", ",") : "",
+      url: part.url ?? "",
+      price: partPriceInput(part),
       store: part.store ?? "",
       image: part.image ?? "",
       notes: part.notes ?? "",
+      owned: Boolean(part.owned),
       priceSource: part.price_source === "automatic" ? "automatic" : "manual",
     } : emptyPartForm);
     setPriceStatus(null);
@@ -362,34 +376,38 @@ export default function DashboardPage() {
   async function savePart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingPart || priceStatus?.kind === "checking") return;
-    const price = parsePartPrice(partForm.price);
-    if (partForm.price.trim() && price === null) {
-      setPriceStatus({ kind: "error", message: "Informe um preço válido em reais ou deixe o campo vazio." });
+    const price = parsePartPrice(partForm.price, { allowZero: true });
+    if (price === null || !partForm.name.trim() || !partForm.store.trim()) {
+      setPriceStatus({ kind: "error", message: "Informe o nome da peça, o preço e o nome da loja ou da pessoa." });
       return;
     }
+    const hasLink = Boolean(partForm.url.trim());
+    const priceSource = hasLink && partForm.priceSource === "automatic"
+      && (!editingPart || partForm.url === editingPart.url || priceStatus?.kind === "found") ? "automatic" : "manual";
     setSavingPart(true);
     try {
       if (editingPart) {
-        const changes: Record<string, string | number> = Object.fromEntries((["name", "url", "store", "image", "notes"] as const)
+        const changes: Record<string, string | number | boolean> = Object.fromEntries((["name", "url", "store", "image", "notes"] as const)
           .filter(key => partForm[key] !== (editingPart[key] ?? ""))
           .map(key => [key, partForm[key]]));
-        const amount = price ?? 0;
-        const source = amount ? partForm.priceSource : "manual";
-        if (amount !== (editingPart.price || 0) || source !== (editingPart.price_source || "manual")) {
-          changes.price = amount;
-          changes.priceSource = source;
+        if (partForm.owned !== Boolean(editingPart.owned)) changes.owned = partForm.owned;
+        if (!hasPartPrice(editingPart) || price !== editingPart.price || priceSource !== editingPart.price_source) {
+          changes.price = price;
+          changes.priceRecorded = true;
+          changes.priceSource = priceSource;
         }
         if (Object.keys(changes).length) {
           const updated: Part = await api("/api/parts", {
             method: "PATCH",
-            body: JSON.stringify({ ...changes, action: "edit", id: editingPart.id, expectedUrl: editingPart.url }),
+            body: JSON.stringify({ ...changes, action: "edit", id: editingPart.id, expectedUrl: editingPart.url ?? "" }),
           });
           setData(current => ({ ...current, parts: current.parts.map(part => part.id === updated.id ? updated : part) }));
           notify("Peça atualizada");
         }
       } else {
-        await api("/api/parts", { method: "POST", body: JSON.stringify({ ...partForm, price: price ?? 0 }) });
+        await api("/api/parts", { method: "POST", body: JSON.stringify({ ...partForm, price, priceSource }) });
         await reload();
+        setPartsFilter(current => current === "all" ? current : partForm.owned ? "owned" : "wanted");
         notify("Peça salva");
       }
       setModal(null);
@@ -401,6 +419,22 @@ export default function DashboardPage() {
   async function deletePart(id:string) {
     if(!confirm("Excluir esta peça?")) return;
     await api("/api/parts",{method:"DELETE",body:JSON.stringify({id})}); await reload(); notify("Peça excluída");
+  }
+  async function togglePartOwnership(item: Part) {
+    if (partBusy) return;
+    setPartBusy(item.id);
+    setPriceError(null);
+    try {
+      const { owned } = await api("/api/parts", {
+        method: "PATCH", body: JSON.stringify({ id: item.id, action: "owned", owned: !item.owned }),
+      });
+      setData(current => ({ ...current, parts: current.parts.map(part => part.id === item.id ? { ...part, owned } : part) }));
+      notify(owned ? "Peça marcada como já tenho" : "Peça movida para Quero comprar");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Não foi possível atualizar a peça.");
+    } finally {
+      setPartBusy(null);
+    }
   }
   async function changeSavedPrice(id: string, action: "refresh" | "manual", price?: string) {
     if (partBusy) return;
@@ -643,27 +677,34 @@ export default function DashboardPage() {
 
       {view === "pecas" && (
         <section>
-          <SectionIntro eyebrow="LISTA DE DESEJOS" title="Peças salvas" text="Salve o link da peça e consulte o preço da loja." button="+ Salvar peça" onClick={() => openPartForm()}/>
-          <div className="parts-total"><span>Valor estimado da lista</span><strong>{money(partsTotal)}</strong></div>
+          <SectionIntro eyebrow="MINHAS PEÇAS" title="Peças salvas" text="Organize as peças que você já tem e as que quer comprar."
+            button="+ Salvar peça" onClick={() => openPartForm()}/>
+          <div className="parts-filters" role="group" aria-label="Filtrar peças">
+            {partFilters.map(filter => <button key={filter.id} type="button" aria-pressed={partsFilter === filter.id}
+              onClick={() => setPartsFilter(filter.id)}>{filter.label}</button>)}
+          </div>
+          <div className="parts-total"><span>{partFilters.find(filter => filter.id === partsFilter)?.total}</span><strong>{money(visiblePartsTotal)}</strong></div>
           <div className="parts-grid">
-            {data.parts.length ? data.parts.map(item => (
+            {visibleParts.length ? visibleParts.map(item => (
               <article className="part-card" key={item.id}>
                 {item.image ? <img src={item.image} alt=""/> : <span className="part-placeholder">◇</span>}
-                <button className="delete-button" aria-label="Excluir peça" onClick={() => deletePart(item.id)}>×</button>
+                <button className="delete-button" aria-label="Excluir peça" disabled={partBusy !== null} onClick={() => deletePart(item.id)}>×</button>
                 <h3>{item.name}</h3>
-                <p>{item.store || "Loja não informada"}</p>
-                <strong>{item.price ? money(item.price) : "Preço não informado"}</strong>
-                {item.price > 0 && item.price_source === "automatic" && <small className="auto-tag">Preço encontrado na loja</small>}
-                <a className="part-store-link" href={item.url} target="_blank" rel="noreferrer">Abrir link da peça</a>
+                <p>{item.store || "Loja ou pessoa não informada"}</p>
+                <strong>{hasPartPrice(item) ? money(item.price) : "Preço não informado"}</strong>
+                <label className="part-ownership"><input type="checkbox" checked={Boolean(item.owned)}
+                  disabled={partBusy !== null} onChange={() => togglePartOwnership(item)}/>Já tenho</label>
+                {item.url && item.price > 0 && item.price_source === "automatic" && <small className="auto-tag">Preço encontrado na loja</small>}
+                {item.url && <a className="part-store-link" href={item.url} target="_blank" rel="noreferrer">Abrir link da peça</a>}
                 <div className="part-price-actions">
                   <button type="button" className="ghost-button" disabled={partBusy !== null} onClick={() => openPartForm(item)}>
                     Editar peça
                   </button>
-                  <button className="lookup-button" type="button" disabled={partBusy !== null} onClick={() => changeSavedPrice(item.id, "refresh")}>
+                  {item.url && <button className="lookup-button" type="button" disabled={partBusy !== null} onClick={() => changeSavedPrice(item.id, "refresh")}>
                     {partBusy === item.id ? "Aguarde…" : item.price ? "Atualizar preço" : "Buscar preço"}
-                  </button>
+                  </button>}
                   <button className="ghost-button" type="button" disabled={partBusy !== null}
-                    onClick={() => { setPriceError(null); setPriceEdit({ id: item.id, value: item.price ? String(item.price).replace(".", ",") : "" }); }}>
+                    onClick={() => { setPriceError(null); setPriceEdit({ id: item.id, value: partPriceInput(item) }); }}>
                     Informar preço
                   </button>
                 </div>
@@ -680,7 +721,10 @@ export default function DashboardPage() {
                 )}
                 {priceError?.id === item.id && <p className="lookup-status part-price-error" role="status">{priceError.message}</p>}
               </article>
-            )) : <Empty icon="◇" title="Sua lista está vazia" text="Salve um link para comparar e comprar depois."/>}
+            )) : <Empty icon="◇" title={partsFilter === "owned" ? "Nenhuma peça marcada como Já tenho"
+              : partsFilter === "wanted" ? "Nenhuma peça a comprar" : "Sua lista está vazia"}
+              text={partsFilter === "owned" ? "Marque Já tenho nas peças da lista ou cadastre uma peça que você já tem."
+                : "Cadastre uma peça para organizar sua lista."}/>}
           </div>
         </section>
       )}
@@ -799,29 +843,31 @@ export default function DashboardPage() {
             <h2 id="part-form-title">{editingPart ? "Editar peça" : "Salvar peça"}</h2>
             <button type="button" aria-label="Fechar" disabled={savingPart} onClick={() => setModal(null)}>×</button>
           </div>
-          <label>Link da peça<input required type="url" maxLength={2000} placeholder="https://loja.com/produto" value={partForm.url}
+          <label>Nome da peça<input required maxLength={160} placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={event => setPartForm(current => ({ ...current, name: event.target.value }))}/></label>
+          <div className="form-grid">
+            <label>Preço<input required inputMode="decimal" placeholder="189,90" value={partForm.price}
+              onChange={event => setPartForm(current => ({ ...current, price: event.target.value, priceSource: "manual" }))}/></label>
+            <label>Loja ou pessoa<input required maxLength={100} placeholder="Ex.: Autopeças Silva ou João" value={partForm.store}
+              onChange={event => setPartForm(current => ({ ...current, store: event.target.value }))}/></label>
+          </div>
+          <label className="part-ownership"><input type="checkbox" checked={partForm.owned}
+            onChange={event => setPartForm(current => ({ ...current, owned: event.target.checked }))}/>Já tenho esta peça</label>
+          <label>Link da peça (opcional)<input type="url" maxLength={2000} placeholder="https://loja.com/produto" value={partForm.url}
             onChange={event => {
               const url = event.target.value;
               setPartForm(current => ({
                 ...current, url, image: "",
-                name: current.name === current.suggestedName ? "" : current.name,
-                store: current.store === current.suggestedStore ? "" : current.store,
+                name: url.trim() && current.name === current.suggestedName ? "" : current.name,
+                store: url.trim() && current.store === current.suggestedStore ? "" : current.store,
                 suggestedName: "", suggestedStore: "",
-                price: current.priceSource === "automatic" ? "" : current.price,
-                priceSource: "manual",
+                priceSource: url.trim() ? current.priceSource : "manual",
               }));
               setPriceStatus(null);
             }}/></label>
           {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.message}</p>}
-          <label>Nome da peça<input required maxLength={160} placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={event => setPartForm(current => ({ ...current, name: event.target.value }))}/></label>
-          <div className="form-grid">
-            <label>Preço<input inputMode="decimal" placeholder="189,90" value={partForm.price}
-              onChange={event => setPartForm(current => ({ ...current, price: event.target.value, priceSource: "manual" }))}/></label>
-            <label>Loja<input maxLength={100} placeholder="Nome da loja" value={partForm.store} onChange={event => setPartForm(current => ({ ...current, store: event.target.value }))}/></label>
-          </div>
           <label>Observação<textarea rows={3} maxLength={500} value={partForm.notes} onChange={event => setPartForm(current => ({ ...current, notes: event.target.value }))}/></label>
-          <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking" || !/^https?:\/\//i.test(partForm.url.trim())}
-            onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>
+          {/^https?:\/\//i.test(partForm.url.trim()) && <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking"}
+            onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>}
           <div className="modal-actions">
             <button type="button" className="ghost-button" disabled={savingPart} onClick={() => setModal(null)}>Cancelar</button>
             <button className="primary-button" disabled={savingPart || priceStatus?.kind === "checking"}>
