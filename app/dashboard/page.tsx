@@ -3,7 +3,7 @@
 import { ChangeEvent, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
-import { oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
+import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
 import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
 
@@ -18,7 +18,7 @@ type Maintenance = { id:string; title:string; date:string; mileage:number; categ
 type Part = { id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string };
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
 type CareAlert = { id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem" };
-type OilLookupView = OilLookupResponse | { status: "loading" | "unsaved"; message: string };
+type OilLookupView = MotulOilLookup | { status: "loading" | "unsaved" | "incomplete"; message: string };
 type PriceLookup = { kind: "checking" | "found" | "missing" | "blocked" | "error"; message: string };
 const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", priceSource: "manual", suggestedName: "", suggestedStore: "" };
 const photoBackgroundOptions = [
@@ -66,7 +66,7 @@ export default function DashboardPage() {
   const originalPhoto = useRef("");
   const [savingVehicle, setSavingVehicle] = useState(false);
   const [savedOilKey, setSavedOilKey] = useState("");
-  const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupResponse } | null>(null);
+  const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupView } | null>(null);
   const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
   const [maintenanceForm,setMaintenanceForm] = useState({title:"",date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),mileage:"",category:"Motor",cost:"",notes:""});
   const [partForm, setPartForm] = useState(emptyPartForm);
@@ -124,31 +124,28 @@ export default function DashboardPage() {
     + (photoStyle ? " vehicle-photo-custom-background" : "");
   const currentOilKey = oilLookupKey(data.vehicle);
   const lookupView: OilLookupView = currentOilKey !== savedOilKey
-    ? { status: "unsaved", message: "Salve os dados do carro para consultar o óleo da versão informada." }
+    ? { status: "unsaved", message: "Salve os dados do carro para consultar o Guia Motul Brasil." }
     : oilLookup?.key === savedOilKey
       ? oilLookup.result
-      : { status: "loading", message: "Consultando as fontes de óleo do veículo…" };
-  const automaticOil = lookupView.status === "found" ? lookupView : null;
-  const oil = useMemo(() => getOilRecommendation(automaticOil ? {
-    ...data.vehicle,
-    oilViscosity: automaticOil.viscosity,
-    oilSpec: automaticOil.spec,
-    oilCapacity: automaticOil.capacity,
-  } : data.vehicle), [data.vehicle, automaticOil]);
-  const mayPlanOil = oil.complete && (automaticOil || lookupView.status === "uncovered"
-    || lookupView.status === "unavailable" || lookupView.status === "incomplete");
+      : { status: "loading", message: "Consultando o Guia Motul Brasil…" };
+  const motulOil = lookupView.status === "found" ? lookupView : null;
+  const oil = useMemo(() => getOilRecommendation(data.vehicle), [data.vehicle]);
+  const mayPlanOil = Boolean(motulOil) || (oil.complete
+    && ["uncovered", "unavailable", "incomplete"].includes(lookupView.status));
 
   useEffect(() => {
     if (!savedOilKey) return;
     const controller = new AbortController();
     api("/api/oil-recommendation?" + savedOilKey, { signal: controller.signal })
       .then((result: OilLookupResponse) => {
-        if (!controller.signal.aborted) setOilLookup({ key: savedOilKey, result });
+        if (!controller.signal.aborted) {
+          setOilLookup({ key: savedOilKey, result: result.status === "incomplete" ? result : result.motul });
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setOilLookup({ key: savedOilKey, result: {
-            status: "unavailable", message: "A consulta está indisponível agora. Tente novamente.",
+            status: "unavailable", message: "A consulta à Motul está indisponível no momento.", url: MOTUL_GUIDE_URL,
           } });
         }
       });
@@ -202,10 +199,9 @@ export default function DashboardPage() {
 
   function planOilChange() {
     const fallback=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
-    const specifications = oil.details.join(" • ");
-    const notes = automaticOil
-      ? `Usar ${specifications}. Fonte: ${automaticOil.source.url}`
-      : `Dados manuais: ${specifications}. Confirmar no manual do proprietário.`;
+    const notes = motulOil
+      ? `Opções do Guia Motul Brasil para ${motulOil.vehicle}. ${motulOil.products.map(product => product.name).join(" / ")}. ${motulOil.url}`
+      : `Dados cadastrados para a troca. ${oil.details.join(" • ")}.`;
     setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",category:"Motor",cost:"",notes});
     setModal("maintenance");
   }
@@ -457,12 +453,11 @@ export default function DashboardPage() {
         <section className={`panel oil-card ${oil.due}`}>
           <div>
             <p className="eyebrow">ÓLEO DO MOTOR</p>
-            <h3>{automaticOil ? oil.label : mayPlanOil ? "Dados de óleo cadastrados" : "Óleo do seu carro"}</h3>
-            {mayPlanOil && <p>{(automaticOil ? oil.details.slice(1) : oil.details).join(" • ")}</p>}
+            <h3>Óleo do seu carro</h3>
             <OilLookupNotice lookup={lookupView} retry={retryOilLookup}/>
           </div>
           <div className="oil-actions">
-            {mayPlanOil && <span className={`oil-status ${oil.due}`}>{oil.due === "overdue" ? "Troca vencida" : oil.due === "soon" ? "Troca próxima" : oil.due === "ok" ? "Dentro do prazo" : "Informe a última troca"}</span>}
+            {(mayPlanOil || oil.due !== "unknown") && <span className={`oil-status ${oil.due}`}>{oil.due === "overdue" ? "Troca vencida" : oil.due === "soon" ? "Troca próxima" : oil.due === "ok" ? "Dentro do prazo" : "Informe a última troca"}</span>}
             <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => setView("garagem")}>{mayPlanOil ? "Planejar troca" : "Abrir minha garagem"}</button>
           </div>
         </section>
@@ -549,17 +544,15 @@ export default function DashboardPage() {
                 onChange={event => setPhotoBackground(event.target.value)}/>
             </label>
           </fieldset>}
-          <div className="spec-warning"><strong>Use o manual do veículo</strong><p>Motorizações do mesmo modelo podem exigir óleos diferentes. Confirme os dados no manual ou com a concessionária.</p></div>
         </section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3><div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,[key]:["year","mileage"].includes(key)?Number(e.target.value):e.target.value}}))}/></label>)}</div>
         <div className="form-divider"/>
         <h3>Motorização</h3>
         <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,engine:e.target.value}}))}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,fuel:e.target.value}}))}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
         <div className="form-divider"/>
         <h3>Dados da troca de óleo</h3>
-        <p className="oil-form-help">Preencha os dados de óleo manualmente se a consulta não encontrar a especificação para o seu carro.</p>
         <div className="form-grid"><label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilViscosity:e.target.value}}))}/></label><label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilSpec:e.target.value}}))}/></label><label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.01" placeholder="Ex.: 4,25" value={String(data.vehicle.oilCapacity??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilCapacity:e.target.value}}))}/></label><label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeKm:Number(e.target.value)}}))}/></label><label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeMonths:Number(e.target.value)}}))}/></label><label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0,10)||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeDate:e.target.value}}))}/></label><label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeMileage:Number(e.target.value)}}))}/></label><label>Antecedência do alerta<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/></label></div>
         <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
-        <div className="oil-garage-result"><OilLookupNotice lookup={lookupView} retry={retryOilLookup} showOil/></div>
+        <div className="oil-garage-result"><OilLookupNotice lookup={lookupView} retry={retryOilLookup}/></div>
         </form></div>
         <button type="button" className="ghost-button mobile-signout" disabled={signingOut} onClick={signOut}>
           {signingOut ? "Saindo…" : "Sair da conta"}
@@ -628,24 +621,14 @@ function SummaryCard({ icon, label, value, detail, onClick }: {
   </button>;
 }
 
-function OilLookupNotice({ lookup, retry, showOil = false }: {
+function OilLookupNotice({ lookup, retry }: {
   lookup: OilLookupView;
   retry: () => void;
-  showOil?: boolean;
 }) {
-  const source = "source" in lookup ? lookup.source : null;
-  const motul = "motul" in lookup ? lookup.motul : null;
   return (
     <div className="oil-lookup" role="status">
-      {lookup.status === "found" ? (
-        <>
-          <strong>Confirmado no manual online</strong>
-          {showOil && <p>SAE {lookup.viscosity} • {lookup.spec} • {lookup.capacity.toLocaleString("pt-BR")} L com filtro</p>}
-        </>
-      ) : <p>{lookup.message}</p>}
-      {source && <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>}
-      {motul && <MotulOptions catalog={motul}/>}
-      {(lookup.status === "unavailable" || motul?.status === "unavailable") && (
+      {"url" in lookup ? <MotulOptions catalog={lookup}/> : <p>{lookup.message}</p>}
+      {lookup.status === "unavailable" && (
         <button type="button" className="ghost-button oil-retry" onClick={retry}>Consultar novamente</button>
       )}
     </div>
@@ -664,11 +647,10 @@ function MotulOptions({ catalog }: { catalog: MotulOilLookup }) {
               <li key={product.url}><a href={product.url} target="_blank" rel="noreferrer">{product.name}</a></li>
             ))}
           </ul>
-          <p>Confira a norma exigida pela montadora na ficha do produto antes de escolher.</p>
         </>
       ) : <p>{catalog.message}</p>}
       <a href={catalog.url} target="_blank" rel="noreferrer">
-        {catalog.status === "found" ? "Ver ficha no Guia Motul" : "Consultar Guia Motul Brasil"}
+        {catalog.status === "found" ? "Abrir recomendação na Motul" : "Consultar Guia Motul Brasil"}
       </a>
     </section>
   );

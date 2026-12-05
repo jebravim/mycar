@@ -32,3 +32,10 @@ test("exige motor e ano compatíveis para consultar a ficha brasileira", async (
   assert.equal((await lookupMotulOil({ ...audi, year: 2012 }, shouldNotFetch))?.status, "uncovered");
   assert.equal((await lookupMotulOil({ ...audi, fuel: "Diesel" }, shouldNotFetch))?.status, "uncovered");
 });
+
+test("mantém o link da Motul quando a consulta do motor falha", async () => {
+  const result = await lookupMotulOil(audi, async () => { throw new Error("Guia indisponível"); });
+  assert.equal(result?.status, "unavailable");
+  assert.match(result?.url ?? "", /^https:\/\/www\.motul\.com\/pt-BR\/lubricants\/recommendations\//);
+  assert.equal(await lookupMotulOil({ ...audi, year: null }), undefined);
+});

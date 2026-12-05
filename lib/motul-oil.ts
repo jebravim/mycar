@@ -75,7 +75,7 @@ export async function lookupMotulOil(identity: OilIdentity, readGuide = readMotu
   if (brand === "audi" && model === "a3" && year === 2011 && (!fuel || fuel === "gasolina")) {
     if (engine === "1.6" || engine === "1.6 gasolina") guide = audi16;
     if (engine === "2.0 tfsi" || engine === "2.0 tfsi gasolina") guide = audi20;
-    if (!engine || engine === "2.0" || engine === "2.0 turbo") prompt = "Informe a versão do motor, como aparece no guia: 1.6 ou 2.0 TFSI.";
+    if (!engine || engine === "2.0" || engine === "2.0 turbo") prompt = "Informe na Garagem se o motor é 1.6 ou 2.0 TFSI.";
   }
   if (["chevrolet", "chevrolet (gm)", "gm"].includes(brand) && model === "onix" && year === 2023
     && (!fuel || ["flex", "gasolina", "etanol"].includes(fuel))) {
@@ -91,6 +91,6 @@ export async function lookupMotulOil(identity: OilIdentity, readGuide = readMotu
   try {
     const products = await readGuide(guide);
     if (products.length) return { status: "found", vehicle: guide.vehicle, products, url };
-  } catch { /* The manual lookup remains available independently. */ }
+  } catch { /* The link still lets the user open the guide directly. */ }
   return { status: "unavailable", message: "A ficha da Motul está indisponível para consulta no app agora.", url };
 }

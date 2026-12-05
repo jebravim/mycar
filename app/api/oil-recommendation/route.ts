@@ -1,9 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { lookupMotulOil, readMotulGuide } from "@/lib/motul-oil";
-import { lookupOil, verifyPublicManual } from "@/lib/oil-manuals";
+import type { OilLookupResponse } from "@/lib/oil-lookup";
 import { requireUserId } from "@/lib/session";
 
-const verifyManual = unstable_cache(verifyPublicManual, ["official-oil-manual-v1"], { revalidate: 86_400 });
 const readGuide = unstable_cache(readMotulGuide, ["motul-br-engine-oils-v1"], { revalidate: 86_400 });
 export const maxDuration = 25;
 
@@ -20,10 +19,11 @@ export async function GET(request: Request) {
     engine: (params.get("engine") ?? "").slice(0, 80),
     fuel: (params.get("fuel") ?? "").slice(0, 30),
   };
-  const [result, motul] = await Promise.all([
-    lookupOil(identity, verifyManual),
-    lookupMotulOil(identity, readGuide),
-  ]);
+  const motul = await lookupMotulOil(identity, readGuide);
+  // Keep the response envelope compatible with dashboard tabs open before this update.
+  const result: OilLookupResponse = motul
+    ? { status: "uncovered", message: "", motul }
+    : { status: "incomplete", message: "Cadastre a marca, o modelo e o ano para consultar o Guia Motul Brasil." };
 
-  return Response.json({ ...result, motul }, { headers: { "Cache-Control": "private, no-store" } });
+  return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }

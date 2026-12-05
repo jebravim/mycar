@@ -6,7 +6,6 @@ export type OilIdentity = {
   fuel: string;
 };
 
-export type OilManualSource = { url: string; label: string };
 export const MOTUL_GUIDE_URL = "https://www.motul.com/pt-BR/lubricants";
 
 export type MotulProduct = { name: string; url: string };
@@ -14,15 +13,9 @@ export type MotulOilLookup =
   | { status: "found"; vehicle: string; products: MotulProduct[]; url: string }
   | { status: "select" | "uncovered" | "unavailable"; message: string; url: string };
 
-export type OilLookup =
-  | { status: "found"; viscosity: string; spec: string; capacity: number; source: OilManualSource }
-  | {
-      status: "incomplete" | "needs-engine" | "check-cap" | "uncovered" | "unavailable";
-      message: string;
-      source?: OilManualSource;
-    };
-
-export type OilLookupResponse = OilLookup & { motul?: MotulOilLookup };
+export type OilLookupResponse =
+  | { status: "incomplete"; message: string }
+  | { status: "uncovered"; message: ""; motul: MotulOilLookup };
 
 export function normalizeVehicleText(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim()
