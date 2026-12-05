@@ -12,7 +12,10 @@ export async function GET(request: Request) {
   const cursor = parseCommunityCursor(params.get("after"));
   if ((topic && !isCommunityTopic(topic)) || !cursor) return communityError("Filtro inválido.", 400);
   const { rows } = await dbQuery<CommunityPost>(
-    `SELECT p.id, p.author_name AS author, p.body, p.topic, p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
+    `SELECT p.id, COALESCE(pg.name, p.author_name) AS author, p.body, p.topic, p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
+       CASE WHEN p.page_id IS NULL THEN 'person' ELSE 'page' END AS "authorKind",
+       COALESCE(p.page_id::text, encode(sha256(convert_to(p.user_id, 'UTF8')), 'hex')) AS "authorKey",
+       f.id AS "followId",
        p.recommended_part AS "recommendedPart",
        EXISTS (SELECT 1 FROM parts WHERE user_id=$1 AND source_community_post_id=p.id) AS "recommendedPartSaved",
        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
@@ -22,11 +25,16 @@ export async function GET(request: Request) {
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like' AND r.user_id=$1) AS liked,
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1) AS saved
      FROM community_posts p
+     LEFT JOIN community_pages pg ON pg.id=p.page_id
+     LEFT JOIN community_follows f ON f.follower_user_id=$1 AND (
+       (p.page_id IS NULL AND f.author_user_id=p.user_id) OR f.page_id=p.page_id
+     )
      WHERE ($2::text IS NULL OR p.topic=$2)
        AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1))
        AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid))
+       AND (NOT $7::boolean OR f.id IS NOT NULL)
      ORDER BY p.created_at DESC, p.id DESC LIMIT $6`,
-    [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, pageSize + 1],
+    [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, pageSize + 1, params.get("following") === "1"],
   );
   return communityJson(communityPage(rows, pageSize));
 }
@@ -36,6 +44,8 @@ export async function POST(request: Request) {
   if (!member) return communityError("Entre para publicar.", 401);
   const input = await request.json().catch(() => null);
   if (!isCommunityId(input?.id)) return communityError("Publicação inválida.", 400);
+  const pageId = input.pageId ?? null;
+  if (pageId !== null && !isCommunityId(pageId)) return communityError("Página inválida.", 400);
   const body = typeof input?.body === "string" ? input.body.trim() : "";
   const topic = input?.topic || "geral";
   const link = typeof input?.link === "string" && input.link.trim() ? communityLink(input.link.trim()) : null;
@@ -63,11 +73,13 @@ export async function POST(request: Request) {
     vehicle = rows[0] ? communityVehicle(rows[0]) : null;
   }
   const result = await dbQuery<{ id: string }>(
-    `INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo,recommended_part)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+    `WITH selected_page AS (SELECT name FROM community_pages WHERE id=$10::uuid AND owner_user_id=$2)
+     INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo,recommended_part,page_id)
+     SELECT $1,$2,COALESCE((SELECT name FROM selected_page),$3),$4,$5,$6,$7,$8,$9,$10::uuid
+     WHERE $10::uuid IS NULL OR EXISTS (SELECT 1 FROM selected_page)
      ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id
      RETURNING id`,
-    [input.id, member.id, member.name, body, topic, link, vehicle, photo, part],
+    [input.id, member.id, member.name, body, topic, link, vehicle, photo, part, pageId],
   );
   return result.rows[0] ? communityJson({ id: result.rows[0].id }, 201) : communityError("Publicação indisponível.", 409);
 }

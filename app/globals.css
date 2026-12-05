@@ -317,6 +317,18 @@
   gap: 12px;
 }
 .community-head p { color: var(--muted); margin: 0; flex: 1 1 270px; }
+.community-head-actions, .community-card-heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.community-card-heading-actions { margin-left: auto; }
+.community-follow-button { min-height: 40px; font-size: .84rem; padding: 7px 12px; }
+.community-follow-button[aria-pressed="true"] { background: #e5efd9; color: #39571f; }
+.community-page-form > button, .community-follow-settings > button { justify-self: start; }
+.community-follow-settings { display: grid; gap: 8px; }
+.community-follow-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.community-follow-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.community-follow-list li + li { border-top: 1px solid var(--line); padding-top: 8px; }
+.community-follow-list li div { min-width: 0; overflow-wrap: anywhere; }
+.community-follow-list small { display: block; color: var(--muted); }
+.community-follow-list p { margin: 0; }
 .community-status { color: #3b5a26; font-size: .86rem; }
 .community-status:empty, .community-posts:empty { display: none; }
 .community-filters { border-bottom: 1px solid var(--line); padding-bottom: 12px; }

@@ -11,9 +11,15 @@ export type CommunityTopic = typeof communityTopics[number]["id"];
 export type ReactionKind = "like" | "save";
 export type CommunityPart = { name: string; store: string; price: number; url: string };
 export type CommunityPartOption = CommunityPart & { id: string };
+export type CommunityAuthorKind = "person" | "page";
+export type CommunityAuthorPage = { id: string; name: string };
+export type CommunityFollow = { id: string; name: string; kind: CommunityAuthorKind };
 export type CommunityPost = {
   id: string;
   author: string;
+  authorKind: CommunityAuthorKind;
+  authorKey: string;
+  followId: string | null;
   body: string;
   topic: CommunityTopic;
   link: string | null;

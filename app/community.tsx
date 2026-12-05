@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
-import { communityTopics, maxCommunityPhotoBytes, type CommunityComment, type CommunityPage,
+import { communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage,
   type CommunityPost, type CommunityTopic, type CommunityPartOption, type ReactionKind } from "@/lib/community";
 
 const initialPage = { items: [], next: null };
@@ -35,8 +35,15 @@ export function Community({ vehicle, parts, onPartSaved }: {
   vehicle: string | null; parts: CommunityPartOption[]; onPartSaved: () => void;
 }) {
   const [topic, setTopic] = useState<CommunityTopic | "">("");
-  const [savedOnly, setSavedOnly] = useState(false);
+  const [feed, setFeed] = useState<"all" | "following" | "saved">("all");
   const [composer, setComposer] = useState(false);
+  const [pageSettings, setPageSettings] = useState(false);
+  const [myPage, setMyPage] = useState<CommunityAuthorPage | null>();
+  const [pageError, setPageError] = useState("");
+  const [pageRetry, setPageRetry] = useState(0);
+  const [showFollowing, setShowFollowing] = useState(false);
+  const [followBusy, setFollowBusy] = useState(false);
+  const [followRevision, setFollowRevision] = useState(0);
   const [revision, setRevision] = useState(0);
   const [page, setPage] = useState<CommunityPage<CommunityPost>>(initialPage);
   const [loading, setLoading] = useState(true);
@@ -44,7 +51,15 @@ export function Community({ vehicle, parts, onPartSaved }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const requestVersion = useRef(0);
-  const query = new URLSearchParams({ ...(topic ? { topic } : {}), ...(savedOnly ? { saved: "1" } : {}) }).toString();
+  const query = new URLSearchParams({ ...(topic ? { topic } : {}), ...(feed === "all" ? {} : { [feed]: "1" }) }).toString();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    communityApi<{ page: CommunityAuthorPage | null }>("/pages", { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setMyPage(data.page); })
+      .catch(error => { if (!controller.signal.aborted) setPageError(errorText(error)); });
+    return () => controller.abort();
+  }, [pageRetry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,7 +76,7 @@ export function Community({ vehicle, parts, onPartSaved }: {
   }, [query, revision]);
 
   async function showMore() {
-    if (!page.next || moreBusy) return;
+    if (!page.next || moreBusy || followBusy) return;
     const version = requestVersion.current;
     const params = new URLSearchParams(query);
     params.set("after", page.next);
@@ -81,16 +96,46 @@ export function Community({ vehicle, parts, onPartSaved }: {
   function updatePost(id: string, changes: Partial<CommunityPost>) {
     setPage(current => ({
       ...current,
-      items: savedOnly && changes.saved === false
+      items: feed === "saved" && changes.saved === false
         ? current.items.filter(item => item.id !== id)
         : current.items.map(item => item.id === id ? { ...item, ...changes } : item),
     }));
   }
 
+  async function changeFollow(currentId: string | null, post?: CommunityPost) {
+    if (followBusy || moreBusy) return;
+    const version = requestVersion.current;
+    setFollowBusy(true);
+    try {
+      let nextId: string | null = null;
+      if (currentId) {
+        await communityApi("/follows?id=" + encodeURIComponent(currentId), { method: "DELETE" });
+      } else if (post) {
+        const follow = await communityApi<{ id: string }>("/follows", { method: "POST", body: JSON.stringify({ postId: post.id }) });
+        nextId = follow.id;
+      }
+      if (version !== requestVersion.current) {
+        setRevision(value => value + 1);
+      } else {
+        setPage(current => ({
+          ...current,
+          items: current.items.flatMap(item => {
+            const matches = currentId ? item.followId === currentId : item.authorKey === post?.authorKey;
+            if (!matches) return [item];
+            return feed === "following" && !nextId ? [] : [{ ...item, followId: nextId }];
+          }),
+        }));
+      }
+      setFollowRevision(value => value + 1);
+    } finally {
+      setFollowBusy(false);
+    }
+  }
+
   function published() {
     setComposer(false);
     setNotice("Publicação compartilhada com a comunidade.");
-    setSavedOnly(false);
+    setFeed("all");
     setTopic("");
     setRevision(value => value + 1);
   }
@@ -98,45 +143,140 @@ export function Community({ vehicle, parts, onPartSaved }: {
   return <section className="community" aria-label="Comunidade">
     <div className="community-head">
       <p>Converse sobre carros, compartilhe experiências e acompanhe os assuntos que você gosta.</p>
-      <button type="button" className="primary-button" aria-expanded={composer}
-        onClick={() => { setNotice(""); setComposer(value => !value); }}>
-        {composer ? "Fechar publicação" : "+ Publicar"}
-      </button>
+      <div className="community-head-actions">
+        <button type="button" className="ghost-button" aria-expanded={pageSettings}
+          onClick={() => { setNotice(""); setPageSettings(value => !value); }}>Minha página</button>
+        <button type="button" className="primary-button" aria-expanded={composer}
+          onClick={() => { setNotice(""); setComposer(value => !value); }}>
+          {composer ? "Fechar publicação" : "+ Publicar"}
+        </button>
+      </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
-    {composer && <CommunityComposer vehicle={vehicle} parts={parts} onPublished={published}/>}
+    {pageSettings && (pageError ? <p className="panel community-error" role="status">{pageError}{" "}
+      <button type="button" className="ghost-button" onClick={() => { setPageError(""); setPageRetry(value => value + 1); }}>Tentar novamente</button>
+    </p> : myPage === undefined ? <p role="status">Carregando sua página…</p> : <CommunityPageForm page={myPage} onSaved={updated => {
+      setMyPage(updated);
+      setPageSettings(false);
+      setNotice(myPage ? "Nome da página atualizado." : "Página criada. Escolha como quer assinar sua próxima publicação.");
+      setPage(current => ({ ...current, items: current.items.map(item =>
+        item.authorKey === updated.id ? { ...item, author: updated.name } : item) }));
+    }}/>)}
+    {composer && <CommunityComposer vehicle={vehicle} parts={parts} authorPage={myPage} onPublished={published}/>}
     <div className="community-filters">
       <div className="community-switch" role="group" aria-label="Publicações">
-        <button type="button" aria-pressed={!savedOnly} onClick={() => setSavedOnly(false)}>Feed</button>
-        <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly(true)}>Salvas</button>
+        <button type="button" aria-pressed={feed === "all"} onClick={() => setFeed("all")}>Feed</button>
+        <button type="button" aria-pressed={feed === "following"} onClick={() => setFeed("following")}>Seguindo</button>
+        <button type="button" aria-pressed={feed === "saved"} onClick={() => setFeed("saved")}>Salvas</button>
       </div>
       <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic | "")}>
         <option value="">Todos os assuntos</option>
         {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select></label>
     </div>
+    {feed === "following" && <div className="community-follow-settings">
+      <button type="button" className="ghost-button" aria-expanded={showFollowing}
+        onClick={() => setShowFollowing(value => !value)}>{showFollowing ? "Fechar lista" : "Gerenciar quem sigo"}</button>
+      {showFollowing && <CommunityFollowingList revision={followRevision} busy={followBusy || moreBusy}
+        onUnfollow={id => changeFollow(id)}/>}
+    </div>}
     {loading && <p className="panel community-empty" role="status">Carregando a comunidade…</p>}
     {error && <p className="panel community-error" role="status">{error}{" "}
       <button type="button" className="ghost-button" onClick={() => page.next ? showMore() : setRevision(value => value + 1)}>Tentar novamente</button>
     </p>}
     {!loading && !error && page.items.length === 0 && <div className="panel community-empty">
-      <strong>{savedOnly ? "Nenhuma publicação salva" : topic ? "Nenhuma publicação neste assunto" : "Ainda não há publicações"}</strong>
-      <p>{savedOnly ? "As publicações que você salvar aparecem aqui."
+      <strong>{feed === "saved" ? "Nenhuma publicação salva"
+        : feed === "following" ? "Nenhuma publicação de quem você segue"
+        : topic ? "Nenhuma publicação neste assunto" : "Ainda não há publicações"}</strong>
+      <p>{feed === "saved" ? "As publicações que você salvar aparecem aqui."
+        : feed === "following" ? (topic ? "Escolha outro assunto para ver mais publicações." : "Encontre pessoas e páginas no Feed e toque em Seguir.")
         : topic ? "Escolha outro assunto ou publique para começar." : "Compartilhe algo sobre carros para começar a conversa."}</p>
     </div>}
     <div className="community-posts">
       {page.items.map(post => <CommunityCard key={post.id} post={post}
+        followBusy={followBusy || moreBusy} onFollow={() => changeFollow(post.followId, post)}
         onUpdate={changes => updatePost(post.id, changes)}
         onPartSaved={onPartSaved}
         onRemove={() => setPage(current => ({ ...current, items: current.items.filter(item => item.id !== post.id) }))}/>)}
     </div>
-    {page.next && !error && <button type="button" className="ghost-button community-more" disabled={moreBusy}
+    {page.next && !error && <button type="button" className="ghost-button community-more" disabled={moreBusy || followBusy}
       onClick={showMore}>{moreBusy ? "Carregando…" : "Ver mais publicações"}</button>}
   </section>;
 }
 
-function CommunityComposer({ vehicle, parts, onPublished }: {
-  vehicle: string | null; parts: CommunityPartOption[]; onPublished: () => void;
+function CommunityPageForm({ page, onSaved }: {
+  page: CommunityAuthorPage | null; onSaved: (page: CommunityAuthorPage) => void;
+}) {
+  const [name, setName] = useState(page?.name ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !name.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await communityApi<{ page: CommunityAuthorPage }>("/pages", { method: "PUT", body: JSON.stringify({ name }) });
+      onSaved(result.page);
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form className="panel community-composer community-page-form" onSubmit={save}>
+    <h2>{page ? "Editar minha página" : "Criar uma página"}</h2>
+    <label>Nome da página<input required maxLength={60} value={name} onChange={event => setName(event.target.value)}/></label>
+    {error && <p role="status" className="community-error">{error}</p>}
+    <button type="submit" className="primary-button" disabled={busy || !name.trim()}>
+      {busy ? "Salvando…" : page ? "Salvar nome" : "Criar página"}
+    </button>
+  </form>;
+}
+
+function CommunityFollowingList({ revision, busy, onUnfollow }: {
+  revision: number; busy: boolean; onUnfollow: (id: string) => Promise<void>;
+}) {
+  const [items, setItems] = useState<CommunityFollow[]>();
+  const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    communityApi<{ items: CommunityFollow[] }>("/follows", { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setItems(data.items); })
+      .catch(error => { if (!controller.signal.aborted) setError(errorText(error)); });
+    return () => controller.abort();
+  }, [revision, retry]);
+
+  async function unfollow(id: string) {
+    setError("");
+    try {
+      await onUnfollow(id);
+      setItems(current => current?.filter(item => item.id !== id));
+    } catch (error) {
+      setError(errorText(error));
+    }
+  }
+
+  return <section className="panel community-follow-list" aria-label="Pessoas e páginas seguidas">
+    {error && <p className="community-error" role="status">{error}{" "}
+      <button type="button" className="ghost-button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Tentar novamente</button>
+    </p>}
+    {!items && !error && <p role="status">Carregando lista…</p>}
+    {items?.length === 0 && <p>Você ainda não segue ninguém.</p>}
+    {items && items.length > 0 && <ul>{items.map(item => <li key={item.id}>
+      <div><strong>{item.name}</strong><small>{item.kind === "page" ? "Página" : "Pessoa"}</small></div>
+      <button type="button" className="ghost-button" aria-label={`Deixar de seguir ${item.name}`}
+        disabled={busy} onClick={() => unfollow(item.id)}>Deixar de seguir</button>
+    </li>)}</ul>}
+  </section>;
+}
+
+function CommunityComposer({ vehicle, parts, authorPage, onPublished }: {
+  vehicle: string | null; parts: CommunityPartOption[]; authorPage: CommunityAuthorPage | null | undefined; onPublished: () => void;
 }) {
   const [body, setBody] = useState("");
   const [topic, setTopic] = useState<CommunityTopic>("geral");
@@ -144,6 +284,7 @@ function CommunityComposer({ vehicle, parts, onPublished }: {
   const [photo, setPhoto] = useState("");
   const [shareVehicle, setShareVehicle] = useState(false);
   const [recommendedPartId, setRecommendedPartId] = useState("");
+  const [pageId, setPageId] = useState("");
   const [loadingPhoto, setLoadingPhoto] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
@@ -174,7 +315,8 @@ function CommunityComposer({ vehicle, parts, onPublished }: {
       draftId.current ??= crypto.randomUUID();
       await communityApi("", {
         method: "POST",
-        body: JSON.stringify({ id: draftId.current, body, topic, link: link.trim(), shareVehicle, recommendedPartId, photo: photo.split(",")[1] ?? null }),
+        body: JSON.stringify({ id: draftId.current, body, topic, link: link.trim(), shareVehicle, recommendedPartId,
+          pageId: pageId || null, photo: photo.split(",")[1] ?? null }),
       });
       onPublished();
     } catch (error) {
@@ -186,6 +328,10 @@ function CommunityComposer({ vehicle, parts, onPublished }: {
 
   return <form className="panel community-composer" onSubmit={publish}>
     <h2>Nova publicação</h2>
+    {authorPage && <label>Publicar como<select value={pageId} onChange={event => setPageId(event.target.value)}>
+      <option value="">Meu perfil pessoal</option>
+      <option value={authorPage.id}>{authorPage.name}</option>
+    </select></label>}
     <label>O que você quer compartilhar?
       <textarea rows={4} maxLength={1500} placeholder="Escreva sobre qualquer assunto de carros…" value={body}
         onChange={event => setBody(event.target.value)}/>
@@ -226,13 +372,23 @@ function CommunityComposer({ vehicle, parts, onPublished }: {
   </form>;
 }
 
-function CommunityCard({ post, onUpdate, onPartSaved, onRemove }: {
-  post: CommunityPost; onUpdate: (changes: Partial<CommunityPost>) => void; onPartSaved: () => void; onRemove: () => void;
+function CommunityCard({ post, followBusy, onFollow, onUpdate, onPartSaved, onRemove }: {
+  post: CommunityPost; followBusy: boolean; onFollow: () => Promise<void>;
+  onUpdate: (changes: Partial<CommunityPost>) => void; onPartSaved: () => void; onRemove: () => void;
 }) {
   const [showComments, setShowComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [count, setCount] = useState(post.comments);
+
+  async function toggleFollow() {
+    setError("");
+    try {
+      await onFollow();
+    } catch (error) {
+      setError(errorText(error));
+    }
+  }
 
   async function saveRecommendedPart() {
     if (busy || post.recommendedPartSaved) return;
@@ -283,9 +439,17 @@ function CommunityCard({ post, onUpdate, onPartSaved, onRemove }: {
     <header>
       <div className="community-author">
         <span aria-hidden="true">{Array.from(post.author)[0]?.toUpperCase()}</span>
-        <div><strong>{post.author}</strong><time dateTime={post.createdAt}>{dateText(post.createdAt)}</time></div>
+        <div><strong>{post.author}</strong><time dateTime={post.createdAt}>
+          {post.authorKind === "page" && "Página · "}{dateText(post.createdAt)}
+        </time></div>
       </div>
-      <span className="community-topic">{topicLabel(post.topic)}</span>
+      <div className="community-card-heading-actions">
+        <span className="community-topic">{topicLabel(post.topic)}</span>
+        {!post.own && <button type="button" className="ghost-button community-follow-button"
+          aria-label={`Seguir ${post.author}`} aria-pressed={Boolean(post.followId)}
+          title={post.followId ? "Deixar de seguir" : undefined}
+          disabled={followBusy} onClick={toggleFollow}>{post.followId ? "Seguindo" : "Seguir"}</button>}
+      </div>
     </header>
     {post.vehicle && <p className="community-car">{post.vehicle}</p>}
     {post.body && <p className="community-body">{post.body}</p>}
