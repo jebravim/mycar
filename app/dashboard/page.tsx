@@ -672,7 +672,6 @@ export default function DashboardPage() {
           <h1 id="titulo-do-painel" tabIndex={-1}>{dashboardTitles[view]}</h1>
         </div>
         <div className="topbar-actions">
-          <ThemeToggle/>
           <button type="button" className="notification-button" aria-label="Abrir alertas de serviços"
             onClick={() => openView("manutencoes", "alertas-servicos")}>
             ♢{alerts.length > 0 && <b>{alerts.length}</b>}
@@ -742,6 +741,10 @@ export default function DashboardPage() {
             <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => focusDashboardDestination("dados-oleo")}>{mayPlanOil ? "Planejar troca" : "Ver dados do óleo"}</button>
           </div>
         </section>
+        <details className="panel garage-settings">
+          <summary>Configurações</summary>
+          <ThemeToggle/>
+        </details>
       </>}
 
       {view === "manutencoes" && <section>

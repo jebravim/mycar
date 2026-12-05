@@ -478,22 +478,36 @@
 .service-costs .parts-total { gap: 12px; }
 .service-costs .parts-total strong { white-space: nowrap; }
 
-.theme-toggle {
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
+.garage-settings { margin-top: 20px; padding: 4px 18px; }
+.garage-settings > summary { padding: 11px 0; min-height: 44px; font-weight: 750; cursor: pointer; }
+.settings-theme-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--soft);
   color: var(--ink);
-  font-size: 1.35rem;
-  line-height: 1;
+  text-align: left;
+  font-weight: 700;
 }
-.theme-toggle:focus-visible { outline: 2px solid #6e9844; outline-offset: 2px; }
-.login-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
-.login-heading .eyebrow { margin: 0; }
+.settings-theme-toggle:focus-visible { outline: 2px solid #6e9844; outline-offset: 2px; }
+.settings-switch-track {
+  display: flex;
+  flex: 0 0 42px;
+  align-items: center;
+  height: 24px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #667367;
+}
+.settings-switch-track::after { content: ""; width: 18px; height: 18px; border-radius: 50%; background: #fff; }
+.settings-theme-toggle[aria-checked="true"] .settings-switch-track { justify-content: flex-end; background: #476f2d; }
 
 :root[data-theme="dark"] {
   color-scheme: dark;

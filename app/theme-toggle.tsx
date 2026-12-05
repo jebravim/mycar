@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-export function ThemeToggle() {
+const ThemeContext = createContext({ dark: false, toggleTheme: () => {} });
+
+export function ThemeProvider({ children }: { children: ReactNode }) {
   const [dark, setDark] = useState(false);
 
   useEffect(() => {
@@ -23,8 +25,13 @@ export function ThemeToggle() {
     try { localStorage.setItem("mycar-theme", theme); } catch { /* Keep the current theme while the page is open. */ }
   }
 
-  return <button type="button" className="theme-toggle" aria-label="Modo escuro" aria-pressed={dark}
-    title={dark ? "Ativar modo claro" : "Ativar modo escuro"} onClick={toggleTheme}>
-    <span aria-hidden="true">{dark ? "☀" : "☾"}</span>
+  return <ThemeContext.Provider value={{ dark, toggleTheme }}>{children}</ThemeContext.Provider>;
+}
+
+export function ThemeToggle() {
+  const { dark, toggleTheme } = useContext(ThemeContext);
+  return <button type="button" className="settings-theme-toggle" role="switch" aria-checked={dark} onClick={toggleTheme}>
+    <span>Modo escuro</span>
+    <span className="settings-switch-track" aria-hidden="true"/>
   </button>;
 }

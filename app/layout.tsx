@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PwaInstall } from "./pwa-install";
+import { ThemeProvider } from "./theme-toggle";
 
 export const metadata: Metadata = {
   title: "MyCar",
@@ -30,7 +31,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="pt-BR" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem("mycar-theme")==="dark"?"dark":"light"}catch{}` }}/></head>
-      <body>{children}<PwaInstall/></body>
+      <body><ThemeProvider>{children}<PwaInstall/></ThemeProvider></body>
     </html>
   );
 }
