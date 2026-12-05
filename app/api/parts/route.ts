@@ -4,6 +4,7 @@ import { parsePartPrice, partPriceMessage } from "@/lib/part-price";
 import { fetchProductPreview, productUrl } from "@/lib/product-preview";
 import { requireUserId } from "@/lib/session";
 import { decodeJpeg, maxPartPhotoBytes } from "@/lib/uploaded-photo";
+import { insultError } from "@/lib/content-language";
 
 export const maxDuration = 20;
 const invalidPhoto = () => Response.json({ error: "Não foi possível salvar a foto da peça. Escolha outra imagem." }, { status: 400 });
@@ -19,6 +20,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (typeof body?.name !== "string" || !body.name.trim()) return Response.json({ error: "Informe o nome da peça." }, { status: 400 });
   if (typeof body.store !== "string" || !body.store.trim()) return Response.json({ error: "Informe o nome da loja ou da pessoa." }, { status: 400 });
+  const languageError = insultError({ "o nome da peça": body.name, "o nome da loja ou da pessoa": body.store, "a observação": body.notes });
+  if (languageError) return languageError;
   let url: string;
   try { url = optionalProductUrl(body.url); }
   catch { return Response.json({ error: "O link informado precisa ser um endereço público válido." }, { status: 400 }); }
@@ -58,6 +61,8 @@ export async function PATCH(request: Request) {
     if (typeof body.expectedUrl !== "string") {
       return Response.json({ error: "Abra a edição novamente para atualizar essa peça." }, { status: 400 });
     }
+    const languageError = insultError({ "o nome da peça": body.name, "o nome da loja ou da pessoa": body.store, "a observação": body.notes });
+    if (languageError) return languageError;
     const changes: [column: string, value: string | number | boolean | Buffer | null][] = [];
     for (const [field, column, maxLength] of [
       ["name", "name", 160], ["store", "store", 100], ["notes", "notes", 500], ["image", "image_url", 2000],

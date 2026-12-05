@@ -1,11 +1,17 @@
 import { dbQuery } from "@/lib/db";
 import { isMotulCatalogId } from "@/lib/oil-lookup";
 import { requireUserId } from "@/lib/session";
+import { insultError } from "@/lib/content-language";
 
 export async function PUT(request: Request) {
   const userId = await requireUserId();
   if (!userId) return Response.json({ error: "Não autorizado" }, { status: 401 });
   const body = await request.json();
+  const languageError = insultError({
+    "o apelido do veículo": body.nickname, "a marca": body.brand, "o modelo": body.model, "a motorização": body.engine,
+    "o combustível": body.fuel, "a viscosidade do óleo": body.oilViscosity, "a norma do óleo": body.oilSpec,
+  });
+  if (languageError) return languageError;
   const mileage = Math.max(0, Number(body.mileage) || 0);
   const year = body.year ? Number(body.year) : null;
   const photo = typeof body.photo === "string" && body.photo.length < 2_000_000 ? body.photo : "";

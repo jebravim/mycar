@@ -1,7 +1,8 @@
 import { dbQuery } from "@/lib/db";
 import { communityLink, communitySearchWords, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPart, type CommunityPost } from "@/lib/community";
-import { communityError, communityJson, communityMember, communityPage, communityPhoto, parseCommunityCursor } from "@/lib/community-server";
+import { communityError, communityJson, communityMember, communityPage, communityPhoto, parseCommunityCursor, visibleCommunityMessage } from "@/lib/community-server";
 import { inferCommunityQuestionTopic } from "@/lib/community-question-topic";
+import { hasInsults, insultError } from "@/lib/content-language";
 
 const pageSize = 12;
 
@@ -61,8 +62,13 @@ export async function GET(request: Request) {
     [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, postId ? 1 : pageSize + 1,
       params.get("following") === "1", recommended, Number(rank), communitySearchWords(search), postId],
   );
-  if (postId) return rows[0] ? communityJson(rows[0]) : communityError("Publicação indisponível.", 404);
-  const page = communityPage(rows, pageSize);
+  const visible = rows.map(post => ({
+    ...visibleCommunityMessage(post),
+    vehicle: hasInsults(post.vehicle) ? null : post.vehicle,
+    recommendedPart: hasInsults(post.recommendedPart?.name) || hasInsults(post.recommendedPart?.store) ? null : post.recommendedPart,
+  }));
+  if (postId) return visible[0] ? communityJson(visible[0]) : communityError("Publicação indisponível.", 404);
+  const page = communityPage(visible, pageSize);
   return communityJson({ ...page, next: recommended && page.next ? `${page.items.at(-1)?.rank}~${page.next}` : page.next });
 }
 
@@ -78,6 +84,8 @@ export async function POST(request: Request) {
   const link = typeof input?.link === "string" && input.link.trim() ? communityLink(input.link.trim()) : null;
   const photo = input?.photo ? communityPhoto(input.photo) : null;
   if ((!body && !photo) || body.length > 1500 || body.includes("\u0000")) return communityError("Escreva até 1.500 caracteres ou adicione uma foto.", 400);
+  const textError = insultError({ "sua publicação": body });
+  if (textError) return textError;
   if (!isCommunityTopic(topic)) return communityError("Escolha um assunto válido.", 400);
   const questionTopic = topic === "duvidas" ? inferCommunityQuestionTopic(body) : null;
   if (input?.link && !link) return communityError("Informe um link começando com http:// ou https://.", 400);
@@ -91,6 +99,8 @@ export async function POST(request: Request) {
       [input.recommendedPartId, member.id],
     );
     if (!rows[0]) return communityError("Escolha uma peça da sua lista com loja ou pessoa e preço registrados.", 400);
+    const partError = insultError({ "o nome da peça": rows[0].name, "o nome da loja ou da pessoa": rows[0].store });
+    if (partError) return partError;
     part = { ...rows[0], url: communityLink(rows[0].url) ?? "" };
   }
   let vehicle = null;
@@ -99,6 +109,8 @@ export async function POST(request: Request) {
       "SELECT brand,model,year,engine FROM vehicles WHERE user_id=$1", [member.id],
     );
     vehicle = rows[0] ? communityVehicle(rows[0]) : null;
+    const vehicleError = insultError({ "os dados do veículo compartilhado": vehicle });
+    if (vehicleError) return vehicleError;
   }
   const result = await dbQuery<{ id: string }>(
     `WITH selected_page AS (SELECT name FROM community_pages WHERE id=$10::uuid AND owner_user_id=$2)

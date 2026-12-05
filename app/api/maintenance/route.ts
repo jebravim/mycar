@@ -2,6 +2,7 @@ import { dbQuery } from "@/lib/db";
 import { parseMaintenanceCompletion } from "@/lib/maintenance-completion";
 import { isServiceUuid, servicePartIds, servicePlan } from "@/lib/maintenance-details";
 import { requireUserId } from "@/lib/session";
+import { insultError } from "@/lib/content-language";
 
 const partSnapshot = `jsonb_build_object('id',p.id,'name',p.name,'price',p.price::float8,
   'priceRecorded',p.price_recorded OR p.price>0,'owned',p.owned)`;
@@ -13,6 +14,8 @@ export async function POST(request: Request) {
   const plan = body && servicePlan(body);
   const partIds = servicePartIds(body?.partIds ?? []);
   if (!plan || !partIds) return Response.json({ error: "Confira os dados do serviço e as peças selecionadas." }, { status: 400 });
+  const languageError = insultError({ "o nome do serviço": plan.title, "a categoria": plan.category, "as observações": plan.notes });
+  if (languageError) return languageError;
   const result = await dbQuery<{ id: string }>(
     `WITH selected AS (
        SELECT COALESCE(jsonb_agg(${partSnapshot} ORDER BY p.name,p.id),'[]'::jsonb) AS items, count(*) AS total
@@ -37,6 +40,8 @@ export async function PATCH(request: Request) {
     const plan = servicePlan(body);
     const partIds = servicePartIds(body.partIds ?? []);
     if (!plan || !partIds) return Response.json({ error: "Confira os dados e as peças da manutenção." }, { status: 400 });
+    const languageError = insultError({ "o nome do serviço": plan.title, "a categoria": plan.category, "as observações": plan.notes });
+    if (languageError) return languageError;
     const result = await dbQuery(
       `WITH selected AS (
          SELECT p.id, ${partSnapshot} AS item FROM parts p WHERE p.user_id=$2 AND p.id=ANY($8::uuid[])

@@ -1,8 +1,9 @@
 import { after } from "next/server";
 import { dbQuery } from "@/lib/db";
 import { isCommunityId, type CommunityComment } from "@/lib/community";
-import { communityError, communityJson, communityMember, communityPage, parseCommunityCursor } from "@/lib/community-server";
+import { communityError, communityJson, communityMember, communityPage, parseCommunityCursor, visibleCommunityMessage } from "@/lib/community-server";
 import { sendCommunityReplyPush } from "@/lib/community-reply-push";
+import { insultError } from "@/lib/content-language";
 
 const pageSize = 20;
 const commentColumns = `id, author_name AS author, body, user_id=$2 AS own,
@@ -34,8 +35,8 @@ export async function GET(request: Request) {
       [postId, member.id, pinnedIds],
     ) : null,
   ]);
-  const pinnedRows = pinned?.rows ?? [];
-  return communityJson({ ...communityPage(comments.rows, pageSize), pinned: pinnedRows, acceptedId: post.acceptedId });
+  const pinnedRows = pinned?.rows.map(visibleCommunityMessage) ?? [];
+  return communityJson({ ...communityPage(comments.rows.map(visibleCommunityMessage), pageSize), pinned: pinnedRows, acceptedId: post.acceptedId });
 }
 
 export async function POST(request: Request) {
@@ -46,6 +47,8 @@ export async function POST(request: Request) {
   if (!isCommunityId(input?.id) || !isCommunityId(input?.postId) || !body || body.length > 600 || body.includes("\u0000")) {
     return communityError("Escreva um comentário de até 600 caracteres.", 400);
   }
+  const languageError = insultError({ "seu comentário": body });
+  if (languageError) return languageError;
   const { rows } = await dbQuery<CommunityComment & { recipient: string | null }>(
     `WITH comment AS (
        INSERT INTO community_comments (id,post_id,user_id,author_name,body)
@@ -64,7 +67,7 @@ export async function POST(request: Request) {
   if (!rows[0]) return communityError("Publicação indisponível.", 404);
   const { recipient, ...comment } = rows[0];
   if (recipient) after(() => sendCommunityReplyPush(recipient, { postId: input.postId, commentId: comment.id }));
-  return communityJson(comment, 201);
+  return communityJson(visibleCommunityMessage(comment), 201);
 }
 
 export async function PATCH(request: Request) {

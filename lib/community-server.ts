@@ -1,12 +1,21 @@
 import { isCommunityId, maxCommunityPhotoBytes } from "@/lib/community";
 import { auth } from "@/lib/auth/server";
 import { decodeJpeg } from "@/lib/uploaded-photo";
+import { visiblePublicText } from "@/lib/content-language";
+
+export function visibleCommunityName(name: string) {
+  return visiblePublicText(name, "Motorista");
+}
+
+export function visibleCommunityMessage<T extends { author: string; body: string }>(item: T): T {
+  return { ...item, author: visibleCommunityName(item.author), body: visiblePublicText(item.body, "Texto ocultado por linguagem ofensiva.") };
+}
 
 export async function communityMember() {
   const { data: session } = await auth.getSession();
   if (!session?.user?.id) return null;
   const value = session.user.name?.trim() ?? "";
-  const name = value && !value.includes("@") ? value.split(/\s+/).slice(0, 2).join(" ").slice(0, 60) : "Motorista";
+  const name = value && !value.includes("@") ? visibleCommunityName(value.split(/\s+/).slice(0, 2).join(" ").slice(0, 60)) : "Motorista";
   return { id: String(session.user.id), name };
 }
 

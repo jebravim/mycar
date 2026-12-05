@@ -1,6 +1,6 @@
 import { dbQuery } from "@/lib/db";
 import { isCommunityId, type CommunityFollow } from "@/lib/community";
-import { communityError, communityJson, communityMember } from "@/lib/community-server";
+import { communityError, communityJson, communityMember, visibleCommunityName } from "@/lib/community-server";
 
 export async function GET() {
   const member = await communityMember();
@@ -13,7 +13,7 @@ export async function GET() {
      WHERE f.follower_user_id=$1 ORDER BY lower(COALESCE(p.name, f.author_name)), f.id`,
     [member.id],
   );
-  return communityJson({ items: rows });
+  return communityJson({ items: rows.map(item => ({ ...item, name: visibleCommunityName(item.name) })) });
 }
 
 export async function POST(request: Request) {

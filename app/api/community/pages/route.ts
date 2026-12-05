@@ -1,6 +1,7 @@
 import { dbQuery } from "@/lib/db";
 import type { CommunityAuthorPage } from "@/lib/community";
 import { communityError, communityJson, communityMember } from "@/lib/community-server";
+import { insultError } from "@/lib/content-language";
 
 export async function GET() {
   const member = await communityMember();
@@ -19,6 +20,8 @@ export async function PUT(request: Request) {
   if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
     return communityError("Informe um nome de até 60 caracteres.", 400);
   }
+  const languageError = insultError({ "o nome da página": name });
+  if (languageError) return languageError;
   const { rows: [page] } = await dbQuery<CommunityAuthorPage>(
     `INSERT INTO community_pages (owner_user_id,name) VALUES ($1,$2)
      ON CONFLICT (owner_user_id) DO UPDATE SET name=EXCLUDED.name RETURNING id,name`,

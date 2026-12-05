@@ -1,6 +1,7 @@
 import { dbQuery } from "@/lib/db";
 import { isServiceUuid, maxReceiptBytes, receiptContentType, type ServiceReceipt } from "@/lib/maintenance-details";
 import { requireUserId } from "@/lib/session";
+import { insultError } from "@/lib/content-language";
 
 export async function POST(request: Request) {
   const userId = await requireUserId();
@@ -15,10 +16,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "Escolha o serviço e o comprovante." }, { status: 400 });
   }
   if (file.size > maxReceiptBytes) return Response.json({ error: "Escolha um arquivo de até 2,5 MB." }, { status: 413 });
+  const filename = file.name.replace(/[\u0000-\u001f\u007f/\\]/g, "_").trim().slice(0, 150) || "Comprovante";
+  const languageError = insultError({ "o nome do comprovante": filename });
+  if (languageError) return languageError;
   const content = Buffer.from(await file.arrayBuffer());
   const contentType = receiptContentType(content);
   if (!contentType) return Response.json({ error: "Use um PDF ou uma imagem JPG, PNG ou WEBP." }, { status: 400 });
-  const filename = file.name.replace(/[\u0000-\u001f\u007f/\\]/g, "_").trim().slice(0, 150) || "Comprovante";
   const { rows } = await dbQuery<ServiceReceipt>(
     `INSERT INTO maintenance_receipts (maintenance_id,filename,content_type,content)
      SELECT id,$3,$4,$5 FROM maintenance WHERE id=$1 AND user_id=$2 AND done
