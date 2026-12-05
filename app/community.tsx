@@ -455,8 +455,8 @@ function CommunityComposer({ vehicle, parts, authorPage, question, onPublished }
   vehicle: string | null; parts: CommunityPartOption[]; authorPage: CommunityAuthorPage | null | undefined;
   question: CommunityQuestion | null; onPublished: () => void;
 }) {
-  const [body, setBody] = useState(question?.text ?? "");
-  const [topic, setTopic] = useState<CommunityTopic>(question ? "duvidas" : "geral");
+  const [body, setBody] = useState("");
+  const [topic, setTopic] = useState<CommunityTopic>("geral");
   const [link, setLink] = useState("");
   const [photo, setPhoto] = useState("");
   const [shareVehicle, setShareVehicle] = useState(false);
@@ -468,12 +468,12 @@ function CommunityComposer({ vehicle, parts, authorPage, question, onPublished }
   const draftId = useRef<string | null>(null);
   const bodyField = useRef<HTMLTextAreaElement>(null);
   const recommendedPart = parts.find(part => part.id === recommendedPartId);
-  const canPublish = Boolean(photo || (body.trim() && body.trim() !== question?.text.trim()));
+  const canPublish = Boolean(photo || body.trim());
+  const bodyPlaceholder = question?.source === "pecas" ? "Ex.: Qual pastilha de freio serve no meu carro?"
+    : question ? "Ex.: O que pode causar barulho ao frear?" : "Escreva sobre qualquer assunto de carros…";
 
   useEffect(() => {
     if (!question) return;
-    setTopic("duvidas");
-    setBody(current => current.trim() ? current : question.text);
     bodyField.current?.focus({ preventScroll: true });
     bodyField.current?.scrollIntoView({ block: "center" });
   }, [question]);
@@ -502,7 +502,7 @@ function CommunityComposer({ vehicle, parts, authorPage, question, onPublished }
       draftId.current ??= crypto.randomUUID();
       await communityApi("", {
         method: "POST",
-        body: JSON.stringify({ id: draftId.current, body, topic, link: link.trim(), shareVehicle, recommendedPartId,
+        body: JSON.stringify({ id: draftId.current, body, ...(question ? { question: true } : { topic }), link: link.trim(), shareVehicle, recommendedPartId,
           pageId: pageId || null, photo: photo.split(",")[1] ?? null }),
       });
       onPublished();
@@ -519,14 +519,14 @@ function CommunityComposer({ vehicle, parts, authorPage, question, onPublished }
       <option value="">Meu perfil pessoal</option>
       <option value={authorPage.id}>{authorPage.name}</option>
     </select></label>}
-    <label>O que você quer compartilhar?
-      <textarea ref={bodyField} rows={4} maxLength={1500} placeholder="Escreva sobre qualquer assunto de carros…" value={body}
+    <label>{question ? "Qual é sua dúvida?" : "O que você quer compartilhar?"}
+      <textarea ref={bodyField} rows={4} maxLength={1500} placeholder={bodyPlaceholder} value={body}
         onChange={event => setBody(event.target.value)}/>
     </label>
-    <div className="form-grid">
-      <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic)}>
+    <div className={question ? undefined : "form-grid"}>
+      {!question && <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic)}>
         {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select></label>
+      </select></label>}
       <label>Link opcional<input type="url" maxLength={1000} placeholder="https://" value={link}
         onChange={event => setLink(event.target.value)}/></label>
     </div>
@@ -632,7 +632,8 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
         </time></div>
       </div>
       <div className="community-card-heading-actions">
-        <span className="community-topic">{post.acceptedCommentId ? "Dúvida resolvida" : topicLabel(post.topic)}</span>
+        <span className="community-topic">{post.acceptedCommentId ? "Dúvida resolvida"
+          : post.questionTopic ? `Dúvida · ${topicLabel(post.questionTopic)}` : topicLabel(post.topic)}</span>
         {!post.own && <button type="button" className="ghost-button community-follow-button"
           aria-label={`Seguir ${post.author}`} aria-pressed={Boolean(post.followId)}
           title={post.followId ? "Deixar de seguir" : undefined}

@@ -212,8 +212,8 @@ export default function DashboardPage() {
     setView(tab);
   }
 
-  function askCommunity(text: string) {
-    setCommunityQuestion({ text });
+  function askCommunity(source: CommunityQuestion["source"]) {
+    setCommunityQuestion({ source });
     openView("comunidade", "comunidade-pergunta");
   }
 
@@ -776,7 +776,7 @@ export default function DashboardPage() {
         <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Serviços" text="Acompanhe os alertas, agende manutenções e consulte seu histórico."
           button="+ Nova manutenção" onClick={() => openMaintenanceForm()}/>
         <div className="community-question-entry">
-          <button type="button" className="ghost-button" onClick={() => askCommunity("Tenho uma dúvida sobre manutenção. ")}>Perguntar à comunidade</button>
+          <button type="button" className="ghost-button" onClick={() => askCommunity("manutencao")}>Perguntar à comunidade</button>
         </div>
         <section className="service-alerts" aria-labelledby="alertas-servicos">
           <h3 id="alertas-servicos" tabIndex={-1}>Alertas de manutenção</h3>
@@ -853,7 +853,7 @@ export default function DashboardPage() {
           <SectionIntro eyebrow="MINHAS PEÇAS" title="Peças salvas" text="Organize as peças que você já tem e as que quer comprar."
             button="+ Salvar peça" onClick={() => openPartForm()}/>
           <div className="community-question-entry">
-            <button type="button" className="ghost-button" onClick={() => askCommunity("Tenho uma dúvida sobre uma peça. ")}>Perguntar à comunidade</button>
+            <button type="button" className="ghost-button" onClick={() => askCommunity("pecas")}>Perguntar à comunidade</button>
           </div>
           <div className="parts-filters" role="group" aria-label="Filtrar peças">
             {partFilters.map(filter => <button key={filter.id} type="button" aria-pressed={partsFilter === filter.id}

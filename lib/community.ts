@@ -8,6 +8,7 @@ export const communityTopics = [
 ] as const;
 
 export type CommunityTopic = typeof communityTopics[number]["id"];
+export type CommunityQuestionTopic = Exclude<CommunityTopic, "duvidas" | "geral">;
 export type ReactionKind = "like" | "save";
 export type CommunityPart = { name: string; store: string; price: number; url: string };
 export type CommunityPartOption = CommunityPart & { id: string };
@@ -22,6 +23,7 @@ export type CommunityPost = {
   followId: string | null;
   body: string;
   topic: CommunityTopic;
+  questionTopic?: CommunityQuestionTopic | null;
   link: string | null;
   vehicle: string | null;
   hasPhoto: boolean;
@@ -38,7 +40,7 @@ export type CommunityPost = {
 export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean };
 export type CommunityPage<T> = { items: T[]; next: string | null };
 export type CommunityDiscussion = { postId: string; commentId?: string };
-export type CommunityQuestion = { text: string };
+export type CommunityQuestion = { source: "pecas" | "manutencao" };
 export type CommunityReplyNotice = { commentId: string; postId: string; author: string; body: string; createdAt: string; read: boolean };
 export const maxCommunityPhotoBytes = 600_000;
 
