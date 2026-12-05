@@ -511,21 +511,49 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #111713;
-  --surface: #1c2720;
-  --ink: #edf5ee;
-  --muted: #afbeb1;
-  --line: #3b4d3f;
-  --soft: #29392e;
-  --shadow: 0 14px 38px #05080555;
-  --theme-input: #151f18;
-  --theme-accent: #bbe887;
-  --theme-good: #304628;
+  --bg: #000;
+  --dark: #101010;
+  --surface: #161616;
+  --ink: #f3f3f3;
+  --muted: #b8b8b8;
+  --line: #414141;
+  --soft: #252525;
+  --lime: #e8e8e8;
+  --shadow: 0 14px 38px #0006;
+  --theme-input: #0f0f0f;
+  --theme-accent: #e2e2e2;
+  --theme-good: #303030;
   --theme-warn: #483820;
   --theme-warning-text: #f1cf89;
   --theme-critical: #45282a;
   --theme-error-text: #ffb5b2;
 }
+:root[data-theme="dark"] :is(.hero-card, .login-showcase) {
+  background: linear-gradient(145deg, #1c1c1c, #0c0c0c);
+}
+:root[data-theme="dark"] :is(.login-car, .login-copy > p, .hero-card > div:first-child > p, .pill, .install-card p) {
+  color: var(--muted);
+}
+:root[data-theme="dark"] :is(.mobile-nav, .secure-note, .install-card, .toast) {
+  background: var(--dark); border-color: var(--line);
+}
+:root[data-theme="dark"] :is(.mobile-nav button.active, .sidebar nav button.active, .sidebar nav button:hover) {
+  background: var(--soft); color: var(--ink);
+}
+:root[data-theme="dark"] :is(.mobile-nav button:not(.active), .sidebar nav button:not(.active):not(:hover), .secure-note small, .signout:not(:hover)) {
+  color: var(--muted);
+}
+:root[data-theme="dark"] :is(.primary-button, .brand-icon) { color: #161616; }
+:root[data-theme="dark"] .primary-button { box-shadow: 0 7px 18px #ffffff14; }
+:root[data-theme="dark"] .primary-button:hover { background: #fff; }
+:root[data-theme="dark"] .loader { border-top-color: var(--theme-accent); }
+:root[data-theme="dark"] .modal-backdrop { background: #000b; }
+:root[data-theme="dark"] .settings-switch-track { background: #595959; }
+:root[data-theme="dark"] .settings-theme-toggle[aria-checked="true"] .settings-switch-track { background: #767676; }
+:root[data-theme="dark"] :is(.settings-theme-toggle:focus-visible, .summary-card:focus-visible, .parts-summary-controls button:focus-visible,
+  .file-button:focus-within, .auth-form .remember-session input:focus-visible) { outline-color: var(--theme-accent); }
+:root[data-theme="dark"] .parts-summary-dot::before { border-color: #a0a0a0; }
+:root[data-theme="dark"] .parts-summary-dot[aria-pressed="true"]::before { background: #ddd; border-color: #ddd; }
 :root[data-theme="dark"] :is(.login-panel, .auth-tabs button.active, .maintenance-item, .parts-total, .part-card,
   .empty, .alert-card, .modal, .modal-head > button, .notification-button, .check,
   .community-switch button[aria-pressed="true"]) { background: var(--surface); color: var(--ink); }
@@ -537,6 +565,9 @@
   .community-comments textarea, .photo-custom-color, .photo-custom-color input, .photo-background-options button) {
   background-color: var(--theme-input); color: var(--ink); border-color: var(--line);
 }
+:root[data-theme="dark"] :is(.auth-form input, .modal input, .modal textarea, .modal select, .vehicle-form input, .vehicle-form select):focus {
+  border-color: #a0a0a0; box-shadow: 0 0 0 3px #ffffff26;
+}
 :root[data-theme="dark"] :is(.community-switch, .community-comments article, .community-post-photo, .summary-card:active,
   .parts-summary-controls button:hover, .community-topic) { background: var(--soft); color: var(--muted); }
 :root[data-theme="dark"] :is(.dark-button, .section-head button, .part-card a, .auto-tag, .oil-lookup a, .oil-lookup strong,
@@ -545,7 +576,7 @@
 :root[data-theme="dark"] :is(.lookup-button, .lookup-status.success, .parts-filters button[aria-pressed="true"], .part-ownership:has(input:checked),
   .alert-card button, .community-follow-button[aria-pressed="true"], .community-card-actions button[aria-pressed="true"],
   .community-author > span, .photo-background-options button[aria-pressed="true"], .cloud-badge) {
-  background: var(--theme-good); color: var(--theme-accent); border-color: #6a8859;
+  background: var(--theme-good); color: var(--theme-accent); border-color: #656565;
 }
 :root[data-theme="dark"] .oil-status { background: var(--theme-good); color: var(--theme-accent); }
 :root[data-theme="dark"] :is(.lookup-status, .alert-card > span, .oil-status.soon) {
@@ -556,15 +587,16 @@
 :root[data-theme="dark"] :is(.community-error, .community-delete, .remove-photo, .delete-button:hover) { color: var(--theme-error-text); }
 :root[data-theme="dark"] .form-error { border-color: #805358; }
 :root[data-theme="dark"] .alert-card.urgent { border-color: #805358; }
-:root[data-theme="dark"] .maintenance-item.done .check { background: var(--lime); color: var(--dark); }
-:root[data-theme="dark"] .oil-card { background: linear-gradient(135deg, var(--surface), #253721); }
+:root[data-theme="dark"] .maintenance-item.done .check { background: var(--lime); color: var(--dark); border-color: #a0a0a0; }
+:root[data-theme="dark"] :is(.oil-card, .mileage-card) { background: var(--surface); border-color: var(--line); }
 :root[data-theme="dark"] .oil-card.soon { border-color: #886a37; }
-:root[data-theme="dark"] .oil-card.overdue { background: linear-gradient(135deg, var(--surface), var(--theme-critical)); border-color: #805358; }
-:root[data-theme="dark"] .mileage-card { background: linear-gradient(145deg, #2c422e, #314726); border-color: #557050; }
+:root[data-theme="dark"] .oil-card.overdue { border-color: #805358; }
 :root[data-theme="dark"] .mileage-card > strong small { color: var(--muted); }
-:root[data-theme="dark"] .summary-card-icon { color: #18201a; }
-:root[data-theme="dark"] .check { border-color: #859587; }
+:root[data-theme="dark"] .stats .summary-card .summary-card-icon { background: var(--soft); color: var(--ink); }
+:root[data-theme="dark"] .check { border-color: #888; }
 :root[data-theme="dark"] .part-ownership input[type="checkbox"],
+:root[data-theme="dark"] .modal .completion-oil input,
+:root[data-theme="dark"] :is(.service-part-picker, .community-share-vehicle) input[type="checkbox"],
 :root[data-theme="dark"] .auth-form .remember-session input { accent-color: var(--theme-accent); }
 
 /* Instalação PWA */
