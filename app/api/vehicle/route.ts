@@ -8,6 +8,12 @@ export async function PUT(request: Request) {
   const mileage = Math.max(0, Number(body.mileage) || 0);
   const year = body.year ? Number(body.year) : null;
   const photo = typeof body.photo === "string" && body.photo.length < 2_000_000 ? body.photo : "";
+  const hasPhotoBackground = Object.hasOwn(body, "photoBackground");
+  const photoBackground = body.photoBackground ?? null;
+  if (photoBackground !== null && (typeof photoBackground !== "string"
+    || photoBackground.length !== 7 || !/^#[0-9a-f]{6}$/i.test(photoBackground))) {
+    return Response.json({ error: "Cor do fundo inválida" }, { status: 400 });
+  }
   const positiveInt = (value: unknown, fallback: number | null = null) => {
     const parsed = Math.round(Number(value));
     return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -20,8 +26,8 @@ export async function PUT(request: Request) {
   await dbQuery(
     `INSERT INTO vehicles (user_id, nickname, plate, brand, model, year, mileage, photo_data,
        engine, fuel, oil_viscosity, oil_spec, oil_capacity_l, oil_change_km, oil_change_months,
-       last_oil_change_date, last_oil_change_mileage, notification_days_before, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,now())
+       last_oil_change_date, last_oil_change_mileage, notification_days_before, photo_background, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
      ON CONFLICT (user_id) DO UPDATE SET nickname=EXCLUDED.nickname, plate=EXCLUDED.plate,
      brand=EXCLUDED.brand, model=EXCLUDED.model, year=EXCLUDED.year, mileage=EXCLUDED.mileage,
      photo_data=EXCLUDED.photo_data, engine=EXCLUDED.engine, fuel=EXCLUDED.fuel,
@@ -30,6 +36,7 @@ export async function PUT(request: Request) {
      oil_change_months=EXCLUDED.oil_change_months,
      last_oil_change_date=EXCLUDED.last_oil_change_date,
      last_oil_change_mileage=EXCLUDED.last_oil_change_mileage,
+     photo_background=CASE WHEN $20::boolean THEN EXCLUDED.photo_background ELSE vehicles.photo_background END,
      notification_days_before=EXCLUDED.notification_days_before, updated_at=now()`,
     [
       userId, String(body.nickname || "").slice(0, 80), String(body.plate || "").toUpperCase().slice(0, 8),
@@ -38,6 +45,7 @@ export async function PUT(request: Request) {
       String(body.oilViscosity || "").slice(0, 30), String(body.oilSpec || "").slice(0, 120),
       Number.isFinite(oilCapacity) && oilCapacity > 0 ? oilCapacity : null,
       positiveInt(body.oilChangeKm), positiveInt(body.oilChangeMonths), date, lastOilChangeMileage, notificationDays,
+      photoBackground?.toLowerCase() ?? null, hasPhotoBackground,
     ]
   );
   return Response.json({ ok: true });

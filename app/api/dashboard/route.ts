@@ -7,6 +7,7 @@ export async function GET() {
 
   const [vehicle, maintenance, parts] = await Promise.all([
     dbQuery(`SELECT nickname, plate, brand, model, year, mileage, photo_data AS photo,
+      photo_background AS "photoBackground",
       engine, fuel, oil_viscosity AS "oilViscosity", oil_spec AS "oilSpec",
       oil_capacity_l::float8 AS "oilCapacity", oil_change_km AS "oilChangeKm",
       oil_change_months AS "oilChangeMonths", last_oil_change_date AS "lastOilChangeDate",
@@ -19,7 +20,7 @@ export async function GET() {
 
   return Response.json({
     vehicle: vehicle.rows[0] ?? {
-      nickname: "", plate: "", brand: "", model: "", year: null, mileage: 0, photo: "",
+      nickname: "", plate: "", brand: "", model: "", year: null, mileage: 0, photo: "", photoBackground: null,
       engine: "", fuel: "", oilViscosity: "", oilSpec: "", oilCapacity: "",
       oilChangeKm: 10000, oilChangeMonths: 12, lastOilChangeDate: "",
       lastOilChangeMileage: 0, notificationDaysBefore: 7,

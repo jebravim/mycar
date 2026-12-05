@@ -13,7 +13,10 @@
   "dependencies": {
     "@neon/auth": "latest",
     "@vercel/functions": "latest",
+    "cheerio": "1.2.0",
+    "ipaddr.js": "2.5.0",
     "next": "latest",
+    "onnxruntime-web": "1.31.1",
     "pg": "latest",
     "react": "latest",
     "react-dom": "latest"

@@ -1,0 +1,6 @@
+U²-Netp background segmentation model
+
+Xuebin Qin et al., U²-Net: Going Deeper with Nested U-Structure for Salient Object Detection.
+Upstream project and Apache License 2.0: https://github.com/xuebinqin/U-2-Net
+ONNX export distributed by rembg: https://github.com/danielgatis/rembg/releases/tag/v0.0.0
+This model is used on the user's device to cut the background out of a vehicle photo.

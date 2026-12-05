@@ -1,11 +1,15 @@
 "use client";
 
-import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
+import { oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
+import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
+import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
 
 type Vehicle = {
   nickname:string; plate:string; brand:string; model:string; year:number|string|null; mileage:number; photo:string;
+  photoBackground: string | null;
   engine:string; fuel:string; oilViscosity:string; oilSpec:string; oilCapacity:number|string|null;
   oilChangeKm:number; oilChangeMonths:number; lastOilChangeDate:string; lastOilChangeMileage:number;
   notificationDaysBefore:number;
@@ -14,9 +18,18 @@ type Maintenance = { id:string; title:string; date:string; mileage:number; categ
 type Part = { id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string };
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
 type CareAlert = { id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem" };
+type OilLookupView = OilLookupResponse | { status: "loading" | "unsaved"; message: string };
+type PriceLookup = { kind: "checking" | "found" | "missing" | "blocked" | "error"; message: string };
+const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", priceSource: "manual", suggestedName: "", suggestedStore: "" };
+const photoBackgroundOptions = [
+  { label: "Verde", value: null, swatch: "#578937" },
+  { label: "Azul", value: "#2964a1", swatch: "#2964a1" },
+  { label: "Grafite", value: "#353f4a", swatch: "#353f4a" },
+  { label: "Vinho", value: "#873f58", swatch: "#873f58" },
+];
 
 const emptyData: DashboardData = { vehicle:{
-  nickname:"",plate:"",brand:"",model:"",year:"",mileage:0,photo:"",engine:"",fuel:"",
+  nickname:"",plate:"",brand:"",model:"",year:"",mileage:0,photo:"",photoBackground:null,engine:"",fuel:"",
   oilViscosity:"",oilSpec:"",oilCapacity:"",oilChangeKm:10000,oilChangeMonths:12,
   lastOilChangeDate:"",lastOilChangeMileage:0,notificationDaysBefore:7,
 }, maintenance:[], parts:[] };
@@ -34,29 +47,118 @@ async function api(url:string, options?:RequestInit) {
 export default function DashboardPage() {
   const [data,setData] = useState<DashboardData>(emptyData);
   const [view,setView] = useState("inicio");
+  const viewHeading = useRef<HTMLHeadingElement>(null);
+  const focusSummaryDestination = useRef(false);
   const [loading,setLoading] = useState(true);
+  const [signingOut, setSigningOut] = useState(false);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
   const [toast,setToast] = useState("");
-  const [priceStatus,setPriceStatus] = useState("");
+  const [priceStatus, setPriceStatus] = useState<PriceLookup | null>(null);
+  const [priceAttempt, setPriceAttempt] = useState(0);
+  const [savingPart, setSavingPart] = useState(false);
+  const [editingPart, setEditingPart] = useState<Part | null>(null);
+  const [partBusy, setPartBusy] = useState<string | null>(null);
+  const [priceEdit, setPriceEdit] = useState<{ id: string; value: string } | null>(null);
+  const [priceError, setPriceError] = useState<{ id: string; message: string } | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoStatus, setPhotoStatus] = useState("");
+  const photoJob = useRef(0);
+  const originalPhoto = useRef("");
+  const [savingVehicle, setSavingVehicle] = useState(false);
+  const [savedOilKey, setSavedOilKey] = useState("");
+  const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupResponse } | null>(null);
+  const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
   const [maintenanceForm,setMaintenanceForm] = useState({title:"",date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),mileage:"",category:"Motor",cost:"",notes:""});
-  const [partForm,setPartForm] = useState({name:"",url:"",price:"",store:"",image:"",notes:"",priceSource:"manual"});
+  const [partForm, setPartForm] = useState(emptyPartForm);
 
   async function reload() {
     try {
       const next = await api("/api/dashboard");
-      setData({...next,vehicle:{...emptyData.vehicle,...next.vehicle}});
+      const vehicle = { ...emptyData.vehicle, ...next.vehicle };
+      setData({ ...next, vehicle });
+      setSavedOilKey(oilLookupKey(vehicle));
     }
     catch (error) { notify(error instanceof Error ? error.message : "Falha ao carregar"); }
     finally { setLoading(false); }
   }
   useEffect(()=>{ reload(); },[]);
+
+  useEffect(() => {
+    if (!focusSummaryDestination.current) return;
+    focusSummaryDestination.current = false;
+    viewHeading.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }, [view]);
+
+  function openSummaryTab(tab: "manutencoes" | "pecas") {
+    focusSummaryDestination.current = true;
+    setView(tab);
+  }
+
   function notify(message:string) { setToast(message); window.setTimeout(()=>setToast(""),2600); }
+
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const { error } = await authClient.signOut();
+      if (error) throw error;
+      window.location.replace("/");
+    } catch {
+      setSigningOut(false);
+      notify("Não foi possível sair da conta. Tente novamente.");
+    }
+  }
 
   const pending = useMemo(()=>data.maintenance.filter(item=>!item.done).sort((a,b)=>a.date.localeCompare(b.date)),[data.maintenance]);
   const next = pending[0];
   const partsTotal = data.parts.reduce((sum,item)=>sum+Number(item.price||0),0);
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
-  const oil = useMemo(()=>getOilRecommendation(data.vehicle),[data.vehicle]);
+  const photoIsCutout = isCutoutPhoto(data.vehicle.photo);
+  const photoBackground = data.vehicle.photoBackground;
+  const photoStyle = photoIsCutout && photoBackground
+    ? { "--vehicle-photo-color": photoBackground } as CSSProperties
+    : undefined;
+  const photoStageClass = "vehicle-photo-stage"
+    + (photoIsCutout ? " vehicle-photo-cutout" : "")
+    + (photoStyle ? " vehicle-photo-custom-background" : "");
+  const currentOilKey = oilLookupKey(data.vehicle);
+  const lookupView: OilLookupView = currentOilKey !== savedOilKey
+    ? { status: "unsaved", message: "Salve os dados do carro para consultar o óleo da versão informada." }
+    : oilLookup?.key === savedOilKey
+      ? oilLookup.result
+      : { status: "loading", message: "Consultando as fontes de óleo do veículo…" };
+  const automaticOil = lookupView.status === "found" ? lookupView : null;
+  const oil = useMemo(() => getOilRecommendation(automaticOil ? {
+    ...data.vehicle,
+    oilViscosity: automaticOil.viscosity,
+    oilSpec: automaticOil.spec,
+    oilCapacity: automaticOil.capacity,
+  } : data.vehicle), [data.vehicle, automaticOil]);
+  const mayPlanOil = oil.complete && (automaticOil || lookupView.status === "uncovered"
+    || lookupView.status === "unavailable" || lookupView.status === "incomplete");
+
+  useEffect(() => {
+    if (!savedOilKey) return;
+    const controller = new AbortController();
+    api("/api/oil-recommendation?" + savedOilKey, { signal: controller.signal })
+      .then((result: OilLookupResponse) => {
+        if (!controller.signal.aborted) setOilLookup({ key: savedOilKey, result });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setOilLookup({ key: savedOilKey, result: {
+            status: "unavailable", message: "A consulta está indisponível agora. Tente novamente.",
+          } });
+        }
+      });
+    return () => controller.abort();
+  }, [savedOilKey, oilLookupAttempt]);
+
+  function retryOilLookup() {
+    setOilLookup(null);
+    setOilLookupAttempt(attempt => attempt + 1);
+  }
   const alerts = useMemo<CareAlert[]>(()=>{
     const today = new Date(); today.setHours(12,0,0,0);
     const noticeDays = Number(data.vehicle.notificationDaysBefore || 7);
@@ -100,14 +202,31 @@ export default function DashboardPage() {
 
   function planOilChange() {
     const fallback=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
-    setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",category:"Motor",cost:"",notes:oil.complete?`Usar ${oil.details.join(" • ")}. Confirmar no manual do proprietário.`:"Confirmar viscosidade e norma no manual do proprietário."});
+    const specifications = oil.details.join(" • ");
+    const notes = automaticOil
+      ? `Usar ${specifications}. Fonte: ${automaticOil.source.url}`
+      : `Dados manuais: ${specifications}. Confirmar no manual do proprietário.`;
+    setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",category:"Motor",cost:"",notes});
     setModal("maintenance");
+  }
+
+  async function persistVehicle(vehicle: Vehicle) {
+    await api("/api/vehicle", { method: "PUT", body: JSON.stringify(vehicle) });
+    setSavedOilKey(oilLookupKey(vehicle));
   }
 
   async function saveVehicle(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    try { await api("/api/vehicle",{method:"PUT",body:JSON.stringify(data.vehicle)}); notify("Dados do carro salvos"); }
+    if (savingVehicle || photoBusy) return;
+    setSavingVehicle(true);
+    try {
+      await persistVehicle(data.vehicle);
+      originalPhoto.current = "";
+      setPhotoStatus("");
+      notify("Dados do carro salvos");
+    }
     catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
+    finally { setSavingVehicle(false); }
   }
   async function addMaintenance(event:FormEvent) {
     event.preventDefault();
@@ -123,40 +242,176 @@ export default function DashboardPage() {
     if(!confirm("Excluir esta manutenção?")) return;
     await api("/api/maintenance",{method:"DELETE",body:JSON.stringify({id})}); await reload(); notify("Manutenção excluída");
   }
-  async function addPart(event:FormEvent) {
+  function openPartForm(part: Part | null = null) {
+    setEditingPart(part);
+    setPartForm(part ? {
+      ...emptyPartForm,
+      name: part.name,
+      url: part.url,
+      price: part.price ? String(part.price).replace(".", ",") : "",
+      store: part.store ?? "",
+      image: part.image ?? "",
+      notes: part.notes ?? "",
+      priceSource: part.price_source === "automatic" ? "automatic" : "manual",
+    } : emptyPartForm);
+    setPriceStatus(null);
+    setPriceAttempt(0);
+    setPriceEdit(null);
+    setPriceError(null);
+    setModal("part");
+  }
+
+  async function savePart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingPart || priceStatus?.kind === "checking") return;
+    const price = parsePartPrice(partForm.price);
+    if (partForm.price.trim() && price === null) {
+      setPriceStatus({ kind: "error", message: "Informe um preço válido em reais ou deixe o campo vazio." });
+      return;
+    }
+    setSavingPart(true);
     try {
-      await api("/api/parts",{method:"POST",body:JSON.stringify({...partForm,price:Number(partForm.price.replace(",","."))||0})});
-      setModal(null); setPartForm({name:"",url:"",price:"",store:"",image:"",notes:"",priceSource:"manual"}); setPriceStatus(""); await reload(); notify("Peça salva");
-    } catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
+      if (editingPart) {
+        const changes: Record<string, string | number> = Object.fromEntries((["name", "url", "store", "image", "notes"] as const)
+          .filter(key => partForm[key] !== (editingPart[key] ?? ""))
+          .map(key => [key, partForm[key]]));
+        const amount = price ?? 0;
+        const source = amount ? partForm.priceSource : "manual";
+        if (amount !== (editingPart.price || 0) || source !== (editingPart.price_source || "manual")) {
+          changes.price = amount;
+          changes.priceSource = source;
+        }
+        if (Object.keys(changes).length) {
+          const updated: Part = await api("/api/parts", {
+            method: "PATCH",
+            body: JSON.stringify({ ...changes, action: "edit", id: editingPart.id, expectedUrl: editingPart.url }),
+          });
+          setData(current => ({ ...current, parts: current.parts.map(part => part.id === updated.id ? updated : part) }));
+          notify("Peça atualizada");
+        }
+      } else {
+        await api("/api/parts", { method: "POST", body: JSON.stringify({ ...partForm, price: price ?? 0 }) });
+        await reload();
+        notify("Peça salva");
+      }
+      setModal(null);
+    } catch(error){
+      setPriceStatus({ kind: "error", message: error instanceof Error ? error.message : "Falha ao salvar a peça." });
+    }
+    finally { setSavingPart(false); }
   }
   async function deletePart(id:string) {
     if(!confirm("Excluir esta peça?")) return;
     await api("/api/parts",{method:"DELETE",body:JSON.stringify({id})}); await reload(); notify("Peça excluída");
   }
-  async function lookupProduct(url=partForm.url) {
-    if(!/^https?:\/\//i.test(url)) return;
-    setPriceStatus("Buscando informações na loja...");
+  async function changeSavedPrice(id: string, action: "refresh" | "manual", price?: string) {
+    if (partBusy) return;
+    setPartBusy(id);
+    setPriceError(null);
     try {
-      const preview = await api("/api/product-preview",{method:"POST",body:JSON.stringify({url})});
-      setPartForm(current=>({...current,name:preview.name||current.name,price:preview.price?String(preview.price).replace(".",","):current.price,store:preview.store||current.store,image:preview.image||current.image,priceSource:preview.price?"automatic":"manual"}));
-      setPriceStatus(preview.price ? "Preço encontrado automaticamente." : "Produto encontrado, mas a loja não publicou o preço.");
-    } catch { setPriceStatus("A loja bloqueou a consulta. Você pode preencher o preço manualmente."); }
+      const updated = await api("/api/parts", { method: "PATCH", body: JSON.stringify({ id, action, price }) });
+      setData(current => ({ ...current, parts: current.parts.map(part => part.id === id ? { ...part, ...updated } : part) }));
+      setPriceEdit(current => current?.id === id ? null : current);
+      notify(action === "refresh" ? "Preço atualizado pela loja" : "Preço salvo");
+    } catch (error) {
+      setPriceError({ id, message: error instanceof Error ? error.message : "Não foi possível atualizar o preço." });
+    } finally {
+      setPartBusy(null);
+    }
   }
-  useEffect(()=>{
-    if(modal!=="part" || !/^https?:\/\//i.test(partForm.url)) return;
-    const timer=window.setTimeout(()=>lookupProduct(partForm.url),900); return ()=>window.clearTimeout(timer);
-  },[partForm.url,modal]);
 
-  function photoChange(event:ChangeEvent<HTMLInputElement>) {
-    const file=event.target.files?.[0]; if(!file) return;
-    const reader=new FileReader(); reader.onload=()=>{
-      const image=new Image(); image.onload=()=>{
-        const max=1000, scale=Math.min(1,max/Math.max(image.width,image.height)); const canvas=document.createElement("canvas");
-        canvas.width=Math.round(image.width*scale); canvas.height=Math.round(image.height*scale); canvas.getContext("2d")?.drawImage(image,0,0,canvas.width,canvas.height);
-        setData(current=>({...current,vehicle:{...current.vehicle,photo:canvas.toDataURL("image/jpeg",.75)}}));
-      }; image.src=String(reader.result);
-    }; reader.readAsDataURL(file);
+  useEffect(() => {
+    const rawUrl = partForm.url;
+    if (modal !== "part" || !/^https?:\/\//i.test(rawUrl.trim())) return;
+    if (editingPart?.url === rawUrl && priceAttempt === 0) return;
+    const controller = new AbortController();
+    setPriceStatus({ kind: "checking", message: "Buscando o preço na loja…" });
+    const timer = window.setTimeout(async () => {
+      try {
+        const preview: ProductPreview = await api("/api/product-preview", {
+          method: "POST", body: JSON.stringify({ url: rawUrl.trim() }), signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setPartForm(current => {
+          if (current.url !== rawUrl) return current;
+          const usePrice = preview.price !== null && (current.priceSource === "automatic" || !current.price.trim());
+          return {
+            ...current,
+            name: current.name || preview.name,
+            suggestedName: current.name ? current.suggestedName : preview.name,
+            price: usePrice ? String(preview.price).replace(".", ",") : current.price,
+            priceSource: usePrice ? "automatic" : current.priceSource,
+            store: current.store || preview.store,
+            suggestedStore: current.store ? current.suggestedStore : preview.store,
+            image: current.image || preview.image,
+          };
+        });
+        setPriceStatus({ kind: preview.status, message: partPriceMessage(preview.status) });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setPriceStatus({ kind: "error", message: error instanceof Error ? error.message : "Não consegui consultar a loja." });
+        }
+      }
+    }, priceAttempt ? 350 : 750);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [partForm.url, modal, priceAttempt, editingPart]);
+
+  function setVehiclePhoto(photo: string) {
+    setData(current => ({ ...current, vehicle: { ...current.vehicle, photo } }));
+  }
+
+  function setPhotoBackground(photoBackground: string | null) {
+    setData(current => ({ ...current, vehicle: { ...current.vehicle, photoBackground } }));
+  }
+
+  async function applyPhotoCutout(photo: string, job: number) {
+    setPhotoStatus("Recortando o fundo da foto…");
+    try {
+      const cutout = await removeVehicleBackground(photo);
+      if (job !== photoJob.current) return;
+      originalPhoto.current = photo;
+      setVehiclePhoto(cutout);
+      setPhotoStatus("Fundo recortado. Escolha a cor e salve o veículo.");
+    } catch {
+      if (job === photoJob.current) setPhotoStatus("Não consegui recortar esta foto. O original foi mantido. Tente uma imagem mais iluminada.");
+    }
+  }
+
+  async function photoChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const job = ++photoJob.current;
+    setPhotoBusy(true);
+    setPhotoStatus("Preparando a foto…");
+    try {
+      const photo = await prepareVehiclePhoto(file);
+      if (job !== photoJob.current) return;
+      originalPhoto.current = "";
+      setVehiclePhoto(photo);
+      if (isCutoutPhoto(photo)) setPhotoStatus("Foto pronta. Salve o veículo para aplicar o efeito.");
+      else await applyPhotoCutout(photo, job);
+    } catch (error) {
+      if (job === photoJob.current) setPhotoStatus(error instanceof Error ? error.message : "Não consegui abrir a foto.");
+    } finally {
+      if (job === photoJob.current) setPhotoBusy(false);
+    }
+  }
+
+  async function cutSavedPhoto() {
+    if (!data.vehicle.photo || photoBusy) return;
+    const job = ++photoJob.current;
+    setPhotoBusy(true);
+    await applyPhotoCutout(data.vehicle.photo, job);
+    if (job === photoJob.current) setPhotoBusy(false);
+  }
+
+  function removePhoto() {
+    photoJob.current++;
+    originalPhoto.current = "";
+    setPhotoBusy(false);
+    setPhotoStatus("");
+    setVehiclePhoto("");
   }
 
   if(loading) return <main className="loading-screen"><span className="loader"/>Carregando sua garagem...</main>;
@@ -166,34 +421,257 @@ export default function DashboardPage() {
       <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
       <nav>{[["inicio","⌂","Visão geral"],["alertas","●","Notificações"],["manutencoes","⌁","Manutenções"],["pecas","◇","Peças salvas"],["garagem","▧","Minha garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b className="nav-count">{alerts.length}</b>:null}</button>)}</nav>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
-      <button className="signout" onClick={async()=>{await authClient.signOut();location.href="/"}}>Sair da conta</button>
+      <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>
     </aside>
     <main className="main-content">
-      <header className="topbar"><div><p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p><h1>{view==="inicio"?"Olá! Vamos cuidar do seu carro?":view==="alertas"?"Seus avisos importantes":view==="manutencoes"?"Seu plano de cuidados":view==="pecas"?"Sua lista de peças":"Tudo sobre o seu carro"}</h1></div><div className="topbar-actions"><button className="notification-button" aria-label="Abrir notificações" onClick={()=>setView("alertas")}>♢{alerts.length>0&&<b>{alerts.length}</b>}</button><span className="cloud-badge">● Sincronizado</span></div></header>
+      <header className="topbar"><div><p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p><h1 ref={viewHeading} tabIndex={-1}>{view==="inicio"?"Olá! Vamos cuidar do seu carro?":view==="alertas"?"Seus avisos importantes":view==="manutencoes"?"Seu plano de cuidados":view==="pecas"?"Sua lista de peças":"Tudo sobre o seu carro"}</h1></div><div className="topbar-actions"><button className="notification-button" aria-label="Abrir notificações" onClick={()=>setView("alertas")}>♢{alerts.length>0&&<b>{alerts.length}</b>}</button><span className="cloud-badge">● Sincronizado</span></div></header>
 
       {view==="inicio"&&<>
-        <section className="hero-card"><div><span className="pill">● {pending.length?`${pending.length} serviço${pending.length>1?"s":""} planejado${pending.length>1?"s":""}`:"Tudo em dia"}</span><h2>{carName}</h2><p>{[data.vehicle.brand&&data.vehicle.model?`${data.vehicle.brand} ${data.vehicle.model}`:"",data.vehicle.year,data.vehicle.mileage?`${number(data.vehicle.mileage)} km`:""].filter(Boolean).join(" • ")||"Adicione os dados do seu veículo e acompanhe o que precisa ser feito."}</p><div className="hero-actions"><button className="primary-button" onClick={()=>setModal("maintenance")}>+ Planejar manutenção</button><button className="ghost-button" onClick={()=>setView("garagem")}>Editar meu carro</button></div></div><div className="hero-car">{data.vehicle.photo?<img src={data.vehicle.photo} alt="Seu carro"/>:<span>▰</span>}<small>{data.vehicle.plate||"SEU CARRO"}</small></div></section>
-        <div className="stats"><article><span>⌁</span><div><small>Próxima manutenção</small><strong>{next?dateLabel(next.date):"Nenhuma"}</strong><p>{next?.title||"Planeje o primeiro serviço"}</p></div></article><article><span>✓</span><div><small>Serviços concluídos</small><strong>{data.maintenance.filter(i=>i.done).length}</strong><p>no seu histórico</p></div></article><article><span>◇</span><div><small>Peças salvas</small><strong>{data.parts.length}</strong><p>{money(partsTotal)} na lista</p></div></article></div>
+        <section className="hero-card">
+          <div>
+            <span className="pill">● {pending.length?`${pending.length} serviço${pending.length>1?"s":""} planejado${pending.length>1?"s":""}`:"Tudo em dia"}</span>
+            <h2>{carName}</h2>
+            <p>{[data.vehicle.brand&&data.vehicle.model?`${data.vehicle.brand} ${data.vehicle.model}`:"",data.vehicle.year,data.vehicle.mileage?`${number(data.vehicle.mileage)} km`:""].filter(Boolean).join(" • ")||"Adicione os dados do seu veículo e acompanhe o que precisa ser feito."}</p>
+            <div className="hero-actions">
+              <button className="primary-button" onClick={()=>setModal("maintenance")}>+ Planejar manutenção</button>
+              <button className="ghost-button" onClick={()=>setView("garagem")}>Editar meu carro</button>
+            </div>
+          </div>
+          <div className={data.vehicle.photo
+            ? "hero-car hero-car-photo " + photoStageClass
+            : data.vehicle.plate ? "hero-car" : "hero-car hero-car-placeholder"}
+            style={photoStyle}>
+            {data.vehicle.photo ? <img src={data.vehicle.photo} alt={`Foto de ${carName}`}/> : <span aria-hidden="true">▰</span>}
+            <small>{data.vehicle.plate || "SEU CARRO"}</small>
+          </div>
+        </section>
+        <div className="stats">
+          <SummaryCard icon="⌁" label="Próxima manutenção" value={next ? dateLabel(next.date) : "Nenhuma"}
+            detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openSummaryTab("manutencoes")}/>
+          <SummaryCard icon="✓" label="Serviços concluídos" value={data.maintenance.filter(item => item.done).length}
+            detail="no seu histórico" onClick={() => openSummaryTab("manutencoes")}/>
+          <SummaryCard icon="◇" label="Peças salvas" value={data.parts.length}
+            detail={`${money(partsTotal)} na lista`} onClick={() => openSummaryTab("pecas")}/>
+        </div>
         <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div><span>{item.category}</span></div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
-        <section className={`panel oil-card ${oil.due}`}><div><p className="eyebrow">ÓLEO DO MOTOR</p><h3>{oil.complete?oil.label:"Complete as especificações do veículo"}</h3><p>{oil.complete?oil.details.slice(1).join(" • "):`Faltam: ${oil.missing.join(", ")}. Consulte o manual do proprietário.`}</p>{oil.complete&&<small>Recomendação baseada nos dados técnicos que você cadastrou.</small>}</div><div className="oil-actions">{oil.complete&&<span className={`oil-status ${oil.due}`}>{oil.due==="overdue"?"Troca vencida":oil.due==="soon"?"Troca próxima":oil.due==="ok"?"Dentro do prazo":"Informe a última troca"}</span>}<button className="dark-button" onClick={oil.complete?planOilChange:()=>setView("garagem")}>{oil.complete?"Planejar troca":"Cadastrar especificações"}</button></div></section>
+        <section className={`panel oil-card ${oil.due}`}>
+          <div>
+            <p className="eyebrow">ÓLEO DO MOTOR</p>
+            <h3>{automaticOil ? oil.label : mayPlanOil ? "Dados de óleo cadastrados" : "Óleo do seu carro"}</h3>
+            {mayPlanOil && <p>{(automaticOil ? oil.details.slice(1) : oil.details).join(" • ")}</p>}
+            <OilLookupNotice lookup={lookupView} retry={retryOilLookup}/>
+          </div>
+          <div className="oil-actions">
+            {mayPlanOil && <span className={`oil-status ${oil.due}`}>{oil.due === "overdue" ? "Troca vencida" : oil.due === "soon" ? "Troca próxima" : oil.due === "ok" ? "Dentro do prazo" : "Informe a última troca"}</span>}
+            <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => setView("garagem")}>{mayPlanOil ? "Planejar troca" : "Abrir minha garagem"}</button>
+          </div>
+        </section>
       </>}
 
-      {view==="alertas"&&<section><SectionIntro eyebrow="CENTRAL DE NOTIFICAÇÕES" title="Notificações" text={`Os avisos consideram data, quilometragem e uma antecedência de ${data.vehicle.notificationDaysBefore||7} dias.`} button="Ativar no navegador" onClick={enableBrowserNotifications}/>{alerts.length?<div className="alert-list">{alerts.map(item=><article className={`alert-card ${item.severity}`} key={item.id}><span>{item.severity==="urgent"?"!":"◷"}</span><div><strong>{item.title}</strong><p>{item.text}</p></div><button onClick={()=>setView(item.target)}>Ver detalhes</button></article>)}</div>:<Empty icon="✓" title="Nenhum aviso pendente" text="Suas manutenções estão dentro dos limites cadastrados."/>}<section className="panel notification-settings"><div><p className="eyebrow">PREFERÊNCIAS</p><h3>Quando avisar</h3><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div><label>Antecedência<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/><span>dias</span></label><button className="primary-button" onClick={async()=>{try{await api("/api/vehicle",{method:"PUT",body:JSON.stringify(data.vehicle)});notify("Preferência salva")}catch(error){notify(error instanceof Error?error.message:"Falha ao salvar")}}}>Salvar preferência</button></section></section>}
+      {view==="alertas"&&<section><SectionIntro eyebrow="CENTRAL DE NOTIFICAÇÕES" title="Notificações" text={`Os avisos consideram data, quilometragem e uma antecedência de ${data.vehicle.notificationDaysBefore||7} dias.`} button="Ativar no navegador" onClick={enableBrowserNotifications}/>{alerts.length?<div className="alert-list">{alerts.map(item=><article className={`alert-card ${item.severity}`} key={item.id}><span>{item.severity==="urgent"?"!":"◷"}</span><div><strong>{item.title}</strong><p>{item.text}</p></div><button onClick={()=>setView(item.target)}>Ver detalhes</button></article>)}</div>:<Empty icon="✓" title="Nenhum aviso pendente" text="Suas manutenções estão dentro dos limites cadastrados."/>}<section className="panel notification-settings"><div><p className="eyebrow">PREFERÊNCIAS</p><h3>Quando avisar</h3><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div><label>Antecedência<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/><span>dias</span></label><button className="primary-button" onClick={async()=>{try{await persistVehicle(data.vehicle);notify("Preferência salva")}catch(error){notify(error instanceof Error?error.message:"Falha ao salvar")}}}>Salvar preferência</button></section></section>}
 
       {view==="manutencoes"&&<section><SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Manutenções" text="Organize os próximos serviços e mantenha um histórico do que já foi feito." button="+ Nova manutenção" onClick={()=>setModal("maintenance")}/><div className="item-list">{data.maintenance.length?data.maintenance.map(item=><article className={`maintenance-item ${item.done?"done":""}`} key={item.id}><button className="check" onClick={()=>toggleMaintenance(item)}>{item.done?"✓":""}</button><div><strong>{item.title}</strong><p>{dateLabel(item.date)} • {item.category}{item.mileage?` • ${number(item.mileage)} km`:""}{item.cost?` • ${money(item.cost)}`:""}</p>{item.notes&&<small>{item.notes}</small>}</div><button className="delete-button" onClick={()=>deleteMaintenance(item.id)}>×</button></article>):<Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}</div></section>}
 
-      {view==="pecas"&&<section><SectionIntro eyebrow="LISTA DE DESEJOS" title="Peças salvas" text="Cole o link de uma peça e tentaremos buscar produto e preço automaticamente." button="+ Salvar peça" onClick={()=>setModal("part")}/><div className="parts-total"><span>Valor estimado da lista</span><strong>{money(partsTotal)}</strong></div><div className="parts-grid">{data.parts.length?data.parts.map(item=><article className="part-card" key={item.id}>{item.image?<img src={item.image} alt=""/>:<span className="part-placeholder">◇</span>}<button className="delete-button" onClick={()=>deletePart(item.id)}>×</button><h3>{item.name}</h3><p>{item.store||"Loja não informada"}</p><strong>{item.price?money(item.price):"Preço não informado"}</strong>{item.price_source==="automatic"&&<small className="auto-tag">Preço encontrado automaticamente</small>}<a href={item.url} target="_blank" rel="noreferrer">Abrir link da peça</a></article>):<Empty icon="◇" title="Sua lista está vazia" text="Salve um link para comparar e comprar depois."/>}</div></section>}
+      {view === "pecas" && (
+        <section>
+          <SectionIntro eyebrow="LISTA DE DESEJOS" title="Peças salvas" text="Salve o link da peça e consulte o preço da loja." button="+ Salvar peça" onClick={() => openPartForm()}/>
+          <div className="parts-total"><span>Valor estimado da lista</span><strong>{money(partsTotal)}</strong></div>
+          <div className="parts-grid">
+            {data.parts.length ? data.parts.map(item => (
+              <article className="part-card" key={item.id}>
+                {item.image ? <img src={item.image} alt=""/> : <span className="part-placeholder">◇</span>}
+                <button className="delete-button" aria-label="Excluir peça" onClick={() => deletePart(item.id)}>×</button>
+                <h3>{item.name}</h3>
+                <p>{item.store || "Loja não informada"}</p>
+                <strong>{item.price ? money(item.price) : "Preço não informado"}</strong>
+                {item.price > 0 && item.price_source === "automatic" && <small className="auto-tag">Preço encontrado na loja</small>}
+                <a className="part-store-link" href={item.url} target="_blank" rel="noreferrer">Abrir link da peça</a>
+                <div className="part-price-actions">
+                  <button type="button" className="ghost-button" disabled={partBusy !== null} onClick={() => openPartForm(item)}>
+                    Editar peça
+                  </button>
+                  <button className="lookup-button" type="button" disabled={partBusy !== null} onClick={() => changeSavedPrice(item.id, "refresh")}>
+                    {partBusy === item.id ? "Aguarde…" : item.price ? "Atualizar preço" : "Buscar preço"}
+                  </button>
+                  <button className="ghost-button" type="button" disabled={partBusy !== null}
+                    onClick={() => { setPriceError(null); setPriceEdit({ id: item.id, value: item.price ? String(item.price).replace(".", ",") : "" }); }}>
+                    Informar preço
+                  </button>
+                </div>
+                {priceEdit?.id === item.id && (
+                  <form className="part-price-editor" onSubmit={event => { event.preventDefault(); changeSavedPrice(item.id, "manual", priceEdit.value); }}>
+                    <label>Preço em reais<input inputMode="decimal" required placeholder="Ex.: 2.878,88" value={priceEdit.value}
+                      onChange={event => setPriceEdit({ id: item.id, value: event.target.value })}/></label>
+                    <div className="part-price-actions">
+                      <button type="submit" className="primary-button" disabled={partBusy !== null}>Salvar preço</button>
+                      <button type="button" className="ghost-button" disabled={partBusy !== null}
+                        onClick={() => { setPriceEdit(null); setPriceError(null); }}>Cancelar</button>
+                    </div>
+                  </form>
+                )}
+                {priceError?.id === item.id && <p className="lookup-status part-price-error" role="status">{priceError.message}</p>}
+              </article>
+            )) : <Empty icon="◇" title="Sua lista está vazia" text="Salve um link para comparar e comprar depois."/>}
+          </div>
+        </section>
+      )}
 
-      {view==="garagem"&&<section><SectionIntro eyebrow="MEU VEÍCULO" title="Minha garagem" text="Personalize seu painel e registre as especificações técnicas do manual."/><div className="garage-grid"><section className="panel photo-panel"><div className="photo-preview">{data.vehicle.photo?<img src={data.vehicle.photo} alt="Foto do carro"/>:<div><span>▧</span><strong>Adicione uma foto</strong><small>JPG, PNG ou WEBP</small></div>}</div><label className="dark-button file-button">Escolher foto<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={photoChange}/></label>{data.vehicle.photo&&<button className="remove-photo" onClick={()=>setData(current=>({...current,vehicle:{...current.vehicle,photo:""}}))}>Remover foto</button>}<div className="spec-warning"><strong>Use o manual do veículo</strong><p>Motorizações do mesmo modelo podem exigir óleos diferentes. Confirme os dados no manual ou com a concessionária.</p></div></section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3><div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,[key]:["year","mileage"].includes(key)?Number(e.target.value):e.target.value}}))}/></label>)}</div><div className="form-divider"/><p className="eyebrow">ESPECIFICAÇÕES DO MOTOR</p><h3>Óleo recomendado</h3><div className="form-grid"><label>Motorização<input placeholder="Ex.: 2.0 turbo" value={data.vehicle.engine||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,engine:e.target.value}}))}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,fuel:e.target.value}}))}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label><label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilViscosity:e.target.value}}))}/></label><label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilSpec:e.target.value}}))}/></label><label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.1" placeholder="Ex.: 4,2" value={String(data.vehicle.oilCapacity??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilCapacity:e.target.value}}))}/></label><label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeKm:Number(e.target.value)}}))}/></label><label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeMonths:Number(e.target.value)}}))}/></label><label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0,10)||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeDate:e.target.value}}))}/></label><label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeMileage:Number(e.target.value)}}))}/></label><label>Antecedência do alerta<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/></label></div><button className="primary-button">Salvar informações e especificações</button></form></div></section>}
+      {view==="garagem"&&<section><SectionIntro eyebrow="MEU VEÍCULO" title="Minha garagem" text="Salve a identificação do carro para consultar o óleo automaticamente."/><div className="garage-grid"><section className="panel photo-panel">
+          <div className={data.vehicle.photo ? "photo-preview " + photoStageClass : "photo-preview"} style={photoStyle}>
+            {data.vehicle.photo ? <img src={data.vehicle.photo} alt="Foto do carro"/> : <div><span>▧</span><strong>Adicione uma foto</strong><small>JPG, PNG ou WEBP</small></div>}
+          </div>
+          <label className="dark-button file-button">
+            {photoBusy ? "Preparando foto…" : "Escolher foto"}
+            <input className="photo-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={photoBusy || savingVehicle} onChange={photoChange}/>
+          </label>
+          {data.vehicle.photo && (
+            <div className="photo-tools">
+              {!photoIsCutout && <button type="button" className="ghost-button" disabled={photoBusy || savingVehicle} onClick={cutSavedPhoto}>Recortar fundo</button>}
+              {originalPhoto.current && <button type="button" className="ghost-button" disabled={photoBusy || savingVehicle} onClick={() => { setVehiclePhoto(originalPhoto.current); originalPhoto.current = ""; setPhotoStatus("Foto original restaurada."); }}>Desfazer recorte</button>}
+              <button type="button" className="remove-photo" disabled={savingVehicle} onClick={removePhoto}>Remover foto</button>
+            </div>
+          )}
+          {photoStatus && <p className="photo-status" role="status">{photoStatus}</p>}
+          {photoIsCutout && <fieldset className="photo-background-controls" disabled={photoBusy || savingVehicle}>
+            <legend>Cor do fundo</legend>
+            <div className="photo-background-options">
+              {photoBackgroundOptions.map(({ label, value, swatch }) => (
+                <button key={label} type="button" aria-pressed={photoBackground === value}
+                  onClick={() => setPhotoBackground(value)}>
+                  <span style={{ backgroundColor: swatch }} aria-hidden="true"/>
+                  {label}
+                </button>
+              ))}
+            </div>
+            <label className="photo-custom-color">
+              Cor personalizada
+              <input type="color" value={photoBackground ?? photoBackgroundOptions[0].swatch}
+                onChange={event => setPhotoBackground(event.target.value)}/>
+            </label>
+          </fieldset>}
+          <div className="spec-warning"><strong>Use o manual do veículo</strong><p>Motorizações do mesmo modelo podem exigir óleos diferentes. Confirme os dados no manual ou com a concessionária.</p></div>
+        </section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3><div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,[key]:["year","mileage"].includes(key)?Number(e.target.value):e.target.value}}))}/></label>)}</div>
+        <div className="form-divider"/>
+        <h3>Motorização</h3>
+        <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,engine:e.target.value}}))}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,fuel:e.target.value}}))}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
+        <div className="form-divider"/>
+        <h3>Dados da troca de óleo</h3>
+        <p className="oil-form-help">Preencha os dados de óleo manualmente se a consulta não encontrar a especificação para o seu carro.</p>
+        <div className="form-grid"><label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilViscosity:e.target.value}}))}/></label><label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilSpec:e.target.value}}))}/></label><label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.01" placeholder="Ex.: 4,25" value={String(data.vehicle.oilCapacity??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilCapacity:e.target.value}}))}/></label><label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeKm:Number(e.target.value)}}))}/></label><label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeMonths:Number(e.target.value)}}))}/></label><label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0,10)||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeDate:e.target.value}}))}/></label><label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeMileage:Number(e.target.value)}}))}/></label><label>Antecedência do alerta<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/></label></div>
+        <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
+        <div className="oil-garage-result"><OilLookupNotice lookup={lookupView} retry={retryOilLookup} showOil/></div>
+        </form></div>
+        <button type="button" className="ghost-button mobile-signout" disabled={signingOut} onClick={signOut}>
+          {signingOut ? "Saindo…" : "Sair da conta"}
+        </button>
+      </section>}
     </main>
 
     <nav className="mobile-nav">{[["inicio","⌂","Início"],["alertas","●","Alertas"],["manutencoes","⌁","Serviços"],["pecas","◇","Peças"],["garagem","▧","Garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b>{alerts.length}</b>:null}</button>)}</nav>
 
     {modal==="maintenance"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addMaintenance}><div className="modal-head"><div><p className="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Serviço<input required placeholder="Ex.: Troca de óleo" value={maintenanceForm.title} onChange={e=>setMaintenanceForm({...maintenanceForm,title:e.target.value})}/></label><div className="form-grid"><label>Data prevista<input required type="date" value={maintenanceForm.date} onChange={e=>setMaintenanceForm({...maintenanceForm,date:e.target.value})}/></label><label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage} onChange={e=>setMaintenanceForm({...maintenanceForm,mileage:e.target.value})}/></label><label>Categoria<select value={maintenanceForm.category} onChange={e=>setMaintenanceForm({...maintenanceForm,category:e.target.value})}>{["Motor","Freios","Pneus","Elétrica","Suspensão","Documentação","Outro"].map(x=><option key={x}>{x}</option>)}</select></label><label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost} onChange={e=>setMaintenanceForm({...maintenanceForm,cost:e.target.value})}/></label></div><label>Observações<textarea rows={3} value={maintenanceForm.notes} onChange={e=>setMaintenanceForm({...maintenanceForm,notes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar manutenção</button></div></form></div>}
 
-    {modal==="part"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addPart}><div className="modal-head"><div><p className="eyebrow">NOVA PEÇA</p><h2>Salvar peça</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Link da peça<input required type="url" placeholder="https://loja.com/produto" value={partForm.url} onChange={e=>{setPartForm({...partForm,url:e.target.value});setPriceStatus("")}}/></label>{priceStatus&&<p className={`lookup-status ${priceStatus.startsWith("Preço encontrado")?"success":""}`}>{priceStatus}</p>}<label>Nome da peça<input required placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={e=>setPartForm({...partForm,name:e.target.value})}/></label><div className="form-grid"><label>Preço<input inputMode="decimal" placeholder="189,90" value={partForm.price} onChange={e=>setPartForm({...partForm,price:e.target.value,priceSource:"manual"})}/></label><label>Loja<input placeholder="Nome da loja" value={partForm.store} onChange={e=>setPartForm({...partForm,store:e.target.value})}/></label></div><label>Observação<textarea rows={3} value={partForm.notes} onChange={e=>setPartForm({...partForm,notes:e.target.value})}/></label><button type="button" className="lookup-button" onClick={()=>lookupProduct()}>Buscar dados da loja novamente</button><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar peça</button></div></form></div>}
+    {modal === "part" && (
+      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingPart) setModal(null); }}>
+        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="part-form-title" onSubmit={savePart}>
+          <div className="modal-head">
+            <h2 id="part-form-title">{editingPart ? "Editar peça" : "Salvar peça"}</h2>
+            <button type="button" aria-label="Fechar" disabled={savingPart} onClick={() => setModal(null)}>×</button>
+          </div>
+          <label>Link da peça<input required type="url" maxLength={2000} placeholder="https://loja.com/produto" value={partForm.url}
+            onChange={event => {
+              const url = event.target.value;
+              setPartForm(current => ({
+                ...current, url, image: "",
+                name: current.name === current.suggestedName ? "" : current.name,
+                store: current.store === current.suggestedStore ? "" : current.store,
+                suggestedName: "", suggestedStore: "",
+                price: current.priceSource === "automatic" ? "" : current.price,
+                priceSource: "manual",
+              }));
+              setPriceStatus(null);
+            }}/></label>
+          {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.message}</p>}
+          <label>Nome da peça<input required maxLength={160} placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={event => setPartForm(current => ({ ...current, name: event.target.value }))}/></label>
+          <div className="form-grid">
+            <label>Preço<input inputMode="decimal" placeholder="189,90" value={partForm.price}
+              onChange={event => setPartForm(current => ({ ...current, price: event.target.value, priceSource: "manual" }))}/></label>
+            <label>Loja<input maxLength={100} placeholder="Nome da loja" value={partForm.store} onChange={event => setPartForm(current => ({ ...current, store: event.target.value }))}/></label>
+          </div>
+          <label>Observação<textarea rows={3} maxLength={500} value={partForm.notes} onChange={event => setPartForm(current => ({ ...current, notes: event.target.value }))}/></label>
+          <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking" || !/^https?:\/\//i.test(partForm.url.trim())}
+            onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>
+          <div className="modal-actions">
+            <button type="button" className="ghost-button" disabled={savingPart} onClick={() => setModal(null)}>Cancelar</button>
+            <button className="primary-button" disabled={savingPart || priceStatus?.kind === "checking"}>
+              {savingPart ? "Salvando…" : editingPart ? "Salvar alterações" : "Salvar peça"}
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </div>;
+}
+
+function SummaryCard({ icon, label, value, detail, onClick }: {
+  icon: string; label: string; value: string | number; detail: string; onClick: () => void;
+}) {
+  return <button type="button" className="summary-card" onClick={onClick}>
+    <span className="summary-card-icon" aria-hidden="true">{icon}</span>
+    <span className="summary-card-content">
+      <small>{label}</small>
+      <strong>{value}</strong>
+      <span className="summary-card-detail">{detail}</span>
+    </span>
+    <span className="summary-card-arrow" aria-hidden="true">›</span>
+  </button>;
+}
+
+function OilLookupNotice({ lookup, retry, showOil = false }: {
+  lookup: OilLookupView;
+  retry: () => void;
+  showOil?: boolean;
+}) {
+  const source = "source" in lookup ? lookup.source : null;
+  const motul = "motul" in lookup ? lookup.motul : null;
+  return (
+    <div className="oil-lookup" role="status">
+      {lookup.status === "found" ? (
+        <>
+          <strong>Confirmado no manual online</strong>
+          {showOil && <p>SAE {lookup.viscosity} • {lookup.spec} • {lookup.capacity.toLocaleString("pt-BR")} L com filtro</p>}
+        </>
+      ) : <p>{lookup.message}</p>}
+      {source && <a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>}
+      {motul && <MotulOptions catalog={motul}/>}
+      {(lookup.status === "unavailable" || motul?.status === "unavailable") && (
+        <button type="button" className="ghost-button oil-retry" onClick={retry}>Consultar novamente</button>
+      )}
+    </div>
+  );
+}
+
+function MotulOptions({ catalog }: { catalog: MotulOilLookup }) {
+  return (
+    <section className="motul-options" aria-label="Opções de óleo da Motul">
+      <h4>Opções no Guia Motul Brasil</h4>
+      {catalog.status === "found" ? (
+        <>
+          <p>{catalog.vehicle}</p>
+          <ul>
+            {catalog.products.map(product => (
+              <li key={product.url}><a href={product.url} target="_blank" rel="noreferrer">{product.name}</a></li>
+            ))}
+          </ul>
+          <p>Confira a norma exigida pela montadora na ficha do produto antes de escolher.</p>
+        </>
+      ) : <p>{catalog.message}</p>}
+      <a href={catalog.url} target="_blank" rel="noreferrer">
+        {catalog.status === "found" ? "Ver ficha no Guia Motul" : "Consultar Guia Motul Brasil"}
+      </a>
+    </section>
+  );
 }
 
 function Empty({icon,title,text}:{icon:string;title:string;text:string}) { return <div className="empty"><span>{icon}</span><strong>{title}</strong><p>{text}</p></div>; }
