@@ -1,0 +1,17 @@
+{
+  "name": "Meu Carro em Dia",
+  "short_name": "Carro em Dia",
+  "description": "Planeje manutenções e organize peças e fotos do seu carro.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f4f6f4",
+  "theme_color": "#101411",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
