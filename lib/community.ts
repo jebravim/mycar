@@ -1,0 +1,51 @@
+export const communityTopics = [
+  { id: "geral", label: "Geral" },
+  { id: "duvidas", label: "Dúvidas" },
+  { id: "manutencao", label: "Manutenção" },
+  { id: "pecas", label: "Peças" },
+  { id: "projetos", label: "Projetos" },
+  { id: "experiencias", label: "Experiências" },
+] as const;
+
+export type CommunityTopic = typeof communityTopics[number]["id"];
+export type ReactionKind = "like" | "save";
+export type CommunityPost = {
+  id: string;
+  author: string;
+  body: string;
+  topic: CommunityTopic;
+  link: string | null;
+  vehicle: string | null;
+  hasPhoto: boolean;
+  createdAt: string;
+  own: boolean;
+  likes: number;
+  comments: number;
+  liked: boolean;
+  saved: boolean;
+};
+export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean };
+export type CommunityPage<T> = { items: T[]; next: string | null };
+export const maxCommunityPhotoBytes = 600_000;
+
+export function isCommunityTopic(value: unknown): value is CommunityTopic {
+  return communityTopics.some(topic => topic.id === value);
+}
+
+export function isCommunityId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
+
+export function communityLink(value: string) {
+  const url = URL.parse(value);
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href.length > 1000) return null;
+  return url.href;
+}
+
+export function communityVehicle(vehicle: {
+  brand?: string | null; model?: string | null; year?: string | number | null; engine?: string | null;
+}) {
+  const makeModel = [vehicle.brand?.trim(), vehicle.model?.trim()].filter(Boolean).join(" ");
+  if (!makeModel) return null;
+  return [makeModel, vehicle.year || null, vehicle.engine?.trim()].filter(Boolean).join(" · ").slice(0, 240);
+}

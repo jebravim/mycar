@@ -1,0 +1,95 @@
+import { dbQuery } from "@/lib/db";
+import { communityLink, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPost } from "@/lib/community";
+import { communityError, communityJson, communityMember, communityPage, communityPhoto, parseCommunityCursor } from "@/lib/community-server";
+
+const pageSize = 12;
+
+export async function GET(request: Request) {
+  const member = await communityMember();
+  if (!member) return communityError("Entre para acessar a comunidade.", 401);
+  const params = new URL(request.url).searchParams;
+  const topic = params.get("topic");
+  const cursor = parseCommunityCursor(params.get("after"));
+  if ((topic && !isCommunityTopic(topic)) || !cursor) return communityError("Filtro inválido.", 400);
+  const { rows } = await dbQuery<CommunityPost>(
+    `SELECT p.id, p.author_name AS author, p.body, p.topic, p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
+       to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
+       p.user_id=$1 AS own,
+       (SELECT count(*)::int FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like') AS likes,
+       (SELECT count(*)::int FROM community_comments c WHERE c.post_id=p.id) AS comments,
+       EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like' AND r.user_id=$1) AS liked,
+       EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1) AS saved
+     FROM community_posts p
+     WHERE ($2::text IS NULL OR p.topic=$2)
+       AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1))
+       AND ($4::timestamptz IS NULL OR (p.created_at,p.id)<($4::timestamptz,$5::uuid))
+     ORDER BY p.created_at DESC, p.id DESC LIMIT $6`,
+    [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, pageSize + 1],
+  );
+  return communityJson(communityPage(rows, pageSize));
+}
+
+export async function POST(request: Request) {
+  const member = await communityMember();
+  if (!member) return communityError("Entre para publicar.", 401);
+  const input = await request.json().catch(() => null);
+  if (!isCommunityId(input?.id)) return communityError("Publicação inválida.", 400);
+  const body = typeof input?.body === "string" ? input.body.trim() : "";
+  const topic = input?.topic || "geral";
+  const link = typeof input?.link === "string" && input.link.trim() ? communityLink(input.link.trim()) : null;
+  const photo = input?.photo ? communityPhoto(input.photo) : null;
+  if ((!body && !photo) || body.length > 1500 || body.includes("\u0000")) return communityError("Escreva até 1.500 caracteres ou adicione uma foto.", 400);
+  if (!isCommunityTopic(topic)) return communityError("Escolha um assunto válido.", 400);
+  if (input?.link && !link) return communityError("Informe um link começando com http:// ou https://.", 400);
+  if (input?.photo && !photo) return communityError("A foto é inválida ou excede o tamanho permitido.", 400);
+  let vehicle = null;
+  if (input?.shareVehicle === true) {
+    const { rows } = await dbQuery<{ brand: string; model: string; year: number; engine: string }>(
+      "SELECT brand,model,year,engine FROM vehicles WHERE user_id=$1", [member.id],
+    );
+    vehicle = rows[0] ? communityVehicle(rows[0]) : null;
+  }
+  const result = await dbQuery<{ id: string }>(
+    `INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id
+     RETURNING id`,
+    [input.id, member.id, member.name, body, topic, link, vehicle, photo],
+  );
+  return result.rows[0] ? communityJson({ id: result.rows[0].id }, 201) : communityError("Publicação indisponível.", 409);
+}
+
+export async function PATCH(request: Request) {
+  const member = await communityMember();
+  if (!member) return communityError("Entre para acessar a comunidade.", 401);
+  const input = await request.json().catch(() => null);
+  if (!isCommunityId(input?.id) || !["like", "save"].includes(input?.kind) || typeof input.active !== "boolean") {
+    return communityError("Ação inválida.", 400);
+  }
+  if (input.active) {
+    await dbQuery(
+      `INSERT INTO community_reactions (post_id,user_id,kind)
+       SELECT id,$2,$3 FROM community_posts WHERE id=$1
+       ON CONFLICT DO NOTHING`, [input.id, member.id, input.kind],
+    );
+  } else {
+    await dbQuery("DELETE FROM community_reactions WHERE post_id=$1 AND user_id=$2 AND kind=$3", [input.id, member.id, input.kind]);
+  }
+  const { rows } = await dbQuery<{ likes: number; liked: boolean; saved: boolean }>(
+    `SELECT
+       (SELECT count(*)::int FROM community_reactions WHERE post_id=p.id AND kind='like') AS likes,
+       EXISTS (SELECT 1 FROM community_reactions WHERE post_id=p.id AND user_id=$2 AND kind='like') AS liked,
+       EXISTS (SELECT 1 FROM community_reactions WHERE post_id=p.id AND user_id=$2 AND kind='save') AS saved
+     FROM community_posts p WHERE p.id=$1`, [input.id, member.id],
+  );
+  return rows[0] ? communityJson(rows[0]) : communityError("Publicação indisponível.", 404);
+}
+
+export async function DELETE(request: Request) {
+  const member = await communityMember();
+  if (!member) return communityError("Entre para acessar a comunidade.", 401);
+  const id = new URL(request.url).searchParams.get("id");
+  if (!isCommunityId(id)) return communityError("Publicação inválida.", 400);
+  const result = await dbQuery("DELETE FROM community_posts WHERE id=$1 AND user_id=$2", [id, member.id]);
+  return result.rowCount ? communityJson({ ok: true }) : communityError("Publicação indisponível.", 404);
+}

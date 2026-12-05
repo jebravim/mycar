@@ -63,6 +63,29 @@ export async function prepareVehiclePhoto(file: File) {
   }
 }
 
+export async function prepareCommunityPhoto(file: File, maxBytes: number) {
+  if (!file.type.startsWith("image/") || file.size > 20_000_000) {
+    throw new Error("Escolha uma foto de até 20 MB.");
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const { canvas, context } = await readImage(url);
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    const photo = canvas.toDataURL("image/jpeg", .78);
+    if (!photo.startsWith("data:image/jpeg;base64,") || photo.length > Math.floor(maxBytes / 3) * 4 + 23) {
+      throw new Error("A foto ficou grande demais. Tente uma imagem menor.");
+    }
+    return photo;
+  } catch (error) {
+    if (error instanceof DOMException) throw new Error("Não foi possível abrir a foto. Tente JPG, PNG ou WEBP.");
+    throw error;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 export function isCutoutPhoto(photo: string) {
   return /^data:image\/(?:webp|png);/.test(photo);
 }

@@ -6,6 +6,8 @@ import { getOilRecommendation } from "@/lib/oil";
 import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completion";
 import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
+import { Community } from "@/app/community";
+import { communityVehicle } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
 import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
@@ -58,7 +60,7 @@ export default function DashboardPage() {
   const [data,setData] = useState<DashboardData>(emptyData);
   const [view,setView] = useState("inicio");
   const viewHeading = useRef<HTMLHeadingElement>(null);
-  const focusSummaryDestination = useRef(false);
+  const focusViewHeading = useRef(false);
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
@@ -118,14 +120,15 @@ export default function DashboardPage() {
   }, [view]);
 
   useEffect(() => {
-    if (!focusSummaryDestination.current) return;
-    focusSummaryDestination.current = false;
+    if (!focusViewHeading.current) return;
+    focusViewHeading.current = false;
     viewHeading.current?.focus({ preventScroll: true });
     window.scrollTo(0, 0);
   }, [view]);
 
-  function openSummaryTab(tab: "manutencoes" | "pecas") {
-    focusSummaryDestination.current = true;
+  function openViewAtTop(tab: "manutencoes" | "pecas" | "comunidade") {
+    if (view === tab) return;
+    focusViewHeading.current = true;
     setView(tab);
   }
 
@@ -493,12 +496,12 @@ export default function DashboardPage() {
   return <div className="app-shell">
     <aside className="sidebar">
       <button className="brand dashboard-brand" onClick={()=>setView("inicio")}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
-      <nav>{[["inicio","⌂","Visão geral"],["alertas","●","Notificações"],["manutencoes","⌁","Manutenções"],["pecas","◇","Peças salvas"],["garagem","▧","Minha garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b className="nav-count">{alerts.length}</b>:null}</button>)}</nav>
+      <nav>{[["inicio","⌂","Visão geral"],["alertas","●","Notificações"],["manutencoes","⌁","Manutenções"],["pecas","◇","Peças salvas"],["garagem","▧","Minha garagem"],["comunidade","☷","Comunidade"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} aria-current={view===id?"page":undefined} onClick={()=>id==="comunidade"?openViewAtTop(id):setView(id)}><span aria-hidden="true">{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b className="nav-count">{alerts.length}</b>:null}</button>)}</nav>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
       <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>
     </aside>
     <main className="main-content">
-      <header className="topbar"><div><p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p><h1 ref={viewHeading} tabIndex={-1}>{view==="inicio"?"Olá! Vamos cuidar do seu carro?":view==="alertas"?"Seus avisos importantes":view==="manutencoes"?"Seu plano de cuidados":view==="pecas"?"Sua lista de peças":"Tudo sobre o seu carro"}</h1></div><div className="topbar-actions"><button className="notification-button" aria-label="Abrir notificações" onClick={()=>setView("alertas")}>♢{alerts.length>0&&<b>{alerts.length}</b>}</button><span className="cloud-badge">● Sincronizado</span></div></header>
+      <header className="topbar"><div><p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p><h1 ref={viewHeading} tabIndex={-1}>{view==="inicio"?"Olá! Vamos cuidar do seu carro?":view==="alertas"?"Seus avisos importantes":view==="manutencoes"?"Seu plano de cuidados":view==="pecas"?"Sua lista de peças":view==="comunidade"?"Comunidade":"Tudo sobre o seu carro"}</h1></div><div className="topbar-actions"><button className="notification-button" aria-label="Abrir notificações" onClick={()=>setView("alertas")}>♢{alerts.length>0&&<b>{alerts.length}</b>}</button><span className="cloud-badge">● Sincronizado</span></div></header>
 
       {view==="inicio"&&<>
         <section className="hero-card">
@@ -521,11 +524,11 @@ export default function DashboardPage() {
         </section>
         <div className="stats">
           <SummaryCard icon="⌁" label="Próxima manutenção" value={next ? dateLabel(next.date) : "Nenhuma"}
-            detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openSummaryTab("manutencoes")}/>
+            detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openViewAtTop("manutencoes")}/>
           <SummaryCard icon="✓" label="Serviços concluídos" value={data.maintenance.filter(item => item.done).length}
-            detail="no seu histórico" onClick={() => openSummaryTab("manutencoes")}/>
+            detail="no seu histórico" onClick={() => openViewAtTop("manutencoes")}/>
           <SummaryCard icon="◇" label="Peças salvas" value={data.parts.length}
-            detail={`${money(partsTotal)} na lista`} onClick={() => openSummaryTab("pecas")}/>
+            detail={`${money(partsTotal)} na lista`} onClick={() => openViewAtTop("pecas")}/>
         </div>
         <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div><span>{item.category}</span></div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
         <section className={`panel oil-card ${oil.due}`}>
@@ -608,6 +611,8 @@ export default function DashboardPage() {
         </section>
       )}
 
+      {view==="comunidade" && <Community vehicle={communityVehicle(data.vehicle)}/>}
+
       {view==="garagem"&&<section><SectionIntro eyebrow="MEU VEÍCULO" title="Minha garagem" text="Salve a identificação do carro para consultar o óleo automaticamente."/><div className="garage-grid"><section className="panel photo-panel">
           <div className={data.vehicle.photo ? "photo-preview " + photoStageClass : "photo-preview"} style={photoStyle}>
             {data.vehicle.photo ? <img src={data.vehicle.photo} alt="Foto do carro"/> : <div><span>▧</span><strong>Adicione uma foto</strong><small>JPG, PNG ou WEBP</small></div>}
@@ -659,7 +664,7 @@ export default function DashboardPage() {
       </section>}
     </main>
 
-    <nav className="mobile-nav">{[["inicio","⌂","Início"],["alertas","●","Alertas"],["manutencoes","⌁","Serviços"],["pecas","◇","Peças"],["garagem","▧","Garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b>{alerts.length}</b>:null}</button>)}</nav>
+    <nav className="mobile-nav">{[["inicio","⌂","Início"],["alertas","●","Alertas"],["manutencoes","⌁","Serviços"],["pecas","◇","Peças"],["garagem","▧","Garagem"],["comunidade","☷","Comunidade"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} aria-current={view===id?"page":undefined} onClick={()=>id==="comunidade"?openViewAtTop(id):setView(id)}><span aria-hidden="true">{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b>{alerts.length}</b>:null}</button>)}</nav>
 
     {modal==="maintenance"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addMaintenance}><div className="modal-head"><div><p className="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Serviço<input required placeholder="Ex.: Troca de óleo" value={maintenanceForm.title} onChange={e=>setMaintenanceForm({...maintenanceForm,title:e.target.value})}/></label><div className="form-grid"><label>Data prevista<input required type="date" value={maintenanceForm.date} onChange={e=>setMaintenanceForm({...maintenanceForm,date:e.target.value})}/></label><label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage} onChange={e=>setMaintenanceForm({...maintenanceForm,mileage:e.target.value})}/></label><label>Categoria<select value={maintenanceForm.category} onChange={e=>setMaintenanceForm({...maintenanceForm,category:e.target.value})}>{["Motor","Freios","Pneus","Elétrica","Suspensão","Documentação","Outro"].map(x=><option key={x}>{x}</option>)}</select></label><label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost} onChange={e=>setMaintenanceForm({...maintenanceForm,cost:e.target.value})}/></label></div><label>Observações<textarea rows={3} value={maintenanceForm.notes} onChange={e=>setMaintenanceForm({...maintenanceForm,notes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar manutenção</button></div></form></div>}
 
