@@ -11,6 +11,7 @@ import { communityVehicle } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
 import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
+import { summarizeParts, type PartFilter, type PartInventory } from "@/lib/part-inventory";
 
 type Vehicle = {
   nickname:string; plate:string; brand:string; model:string; year:number|string|null; mileage:number; photo:string;
@@ -35,6 +36,11 @@ const partFilters = [
   { id: "all", label: "Todas", total: "Valor total da lista" },
   { id: "wanted", label: "Quero comprar", total: "Valor das peças a comprar" },
   { id: "owned", label: "Já tenho", total: "Valor das peças que você tem" },
+] as const;
+const partSummaryViews = [
+  { id: "all", label: "Total", action: "Mostrar o total de peças" },
+  { id: "owned", label: "Já tenho", action: "Mostrar as peças que já tenho" },
+  { id: "wanted", label: "Faltam comprar", action: "Mostrar as peças que faltam comprar" },
 ] as const;
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
 type CareAlert = {
@@ -106,7 +112,7 @@ export default function DashboardPage() {
   const [savingPart, setSavingPart] = useState(false);
   const [editingPart, setEditingPart] = useState<Part | null>(null);
   const [partBusy, setPartBusy] = useState<string | null>(null);
-  const [partsFilter, setPartsFilter] = useState<typeof partFilters[number]["id"]>("all");
+  const [partsFilter, setPartsFilter] = useState<PartFilter>("all");
   const [priceEdit, setPriceEdit] = useState<{ id: string; value: string } | null>(null);
   const [priceError, setPriceError] = useState<{ id: string; message: string } | null>(null);
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -185,9 +191,8 @@ export default function DashboardPage() {
   const monthlySpend = data.maintenance.reduce((total, item) =>
     item.done && item.completedDate?.startsWith(thisMonth) ? total + (item.paidCost ?? 0) : total, 0);
   const next = pending[0];
-  const partsTotal = data.parts.reduce((sum,item)=>sum+Number(item.price||0),0);
+  const partsInventory = useMemo(() => summarizeParts(data.parts), [data.parts]);
   const visibleParts = partsFilter === "all" ? data.parts : data.parts.filter(item => Boolean(item.owned) === (partsFilter === "owned"));
-  const visiblePartsTotal = visibleParts.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
   const photoIsCutout = isCutoutPhoto(data.vehicle.photo);
   const photoBackground = data.vehicle.photoBackground;
@@ -611,8 +616,10 @@ export default function DashboardPage() {
             detail={next?.title || "Planeje o primeiro serviço"} onClick={() => openView("manutencoes")}/>
           <SummaryCard icon="✓" label="Serviços concluídos" value={data.maintenance.filter(item => item.done).length}
             detail="no seu histórico" onClick={() => openView("manutencoes")}/>
-          <SummaryCard icon="◇" label="Peças salvas" value={data.parts.length}
-            detail={`${money(partsTotal)} na lista`} onClick={() => openView("pecas")}/>
+          <PartsSummaryCard inventory={partsInventory} onOpen={filter => {
+            setPartsFilter(filter);
+            openView("pecas");
+          }}/>
         </div>
         <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div>{item.category && <span>{item.category}</span>}</div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
         <section className={`panel oil-card ${oil.due}`}>
@@ -683,7 +690,7 @@ export default function DashboardPage() {
             {partFilters.map(filter => <button key={filter.id} type="button" aria-pressed={partsFilter === filter.id}
               onClick={() => setPartsFilter(filter.id)}>{filter.label}</button>)}
           </div>
-          <div className="parts-total"><span>{partFilters.find(filter => filter.id === partsFilter)?.total}</span><strong>{money(visiblePartsTotal)}</strong></div>
+          <div className="parts-total"><span>{partFilters.find(filter => filter.id === partsFilter)?.total}</span><strong>{money(partsInventory[partsFilter].cents / 100)}</strong></div>
           <div className="parts-grid">
             {visibleParts.length ? visibleParts.map(item => (
               <article className="part-card" key={item.id}>
@@ -908,6 +915,48 @@ function SummaryCard({ icon, label, value, detail, onClick }: {
     </span>
     <span className="summary-card-arrow" aria-hidden="true">›</span>
   </button>;
+}
+
+function PartsSummaryCard({ inventory, onOpen }: { inventory: PartInventory; onOpen: (filter: PartFilter) => void }) {
+  const [index, setIndex] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const [hovering, setHovering] = useState(false);
+  const current = partSummaryViews[index];
+  const summary = inventory[current.id];
+
+  useEffect(() => {
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    function respectMotionPreference() {
+      if (motion.matches) setPlaying(false);
+    }
+    respectMotionPreference();
+    motion.addEventListener("change", respectMotionPreference);
+    return () => motion.removeEventListener("change", respectMotionPreference);
+  }, []);
+
+  useEffect(() => {
+    if (!playing || hovering) return;
+    const interval = window.setInterval(() => {
+      if (!document.hidden) setIndex(value => (value + 1) % partSummaryViews.length);
+    }, 5_000);
+    return () => window.clearInterval(interval);
+  }, [playing, hovering]);
+
+  return <div className="parts-summary" role="group" aria-label="Resumo das peças salvas"
+    onFocusCapture={event => { if (event.target.matches(":focus-visible")) setPlaying(false); }}
+    onPointerEnter={event => { if (event.pointerType === "mouse") setHovering(true); }}
+    onPointerLeave={event => { if (event.pointerType === "mouse") setHovering(false); }}>
+    <div className="parts-summary-controls" role="group" aria-label="Alterar o resumo">
+      <button type="button" className="parts-summary-play" aria-label={playing ? "Pausar alternância" : "Retomar alternância"}
+        onClick={() => setPlaying(value => !value)}><span aria-hidden="true">{playing ? "Ⅱ" : "▶"}</span></button>
+      {partSummaryViews.map((item, position) => (
+        <button key={item.id} type="button" className="parts-summary-dot" aria-label={item.action}
+          aria-pressed={position === index} onClick={() => { setPlaying(false); setIndex(position); }}/>
+      ))}
+    </div>
+    <SummaryCard icon="◇" label={`Peças salvas · ${current.label}`} value={summary.count}
+      detail={money(summary.cents / 100)} onClick={() => onOpen(current.id)}/>
+  </div>;
 }
 
 function OilLookupNotice({ lookup, retry }: {
