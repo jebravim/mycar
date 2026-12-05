@@ -212,7 +212,11 @@
 .oil-lookup p { margin: 0; }
 .oil-lookup strong { color: #3b5a26; }
 .oil-lookup a { color: #3b5a26; font-weight: 750; overflow-wrap: anywhere; }
-.oil-garage-result { margin-top: 16px; padding: 14px; border-radius: 12px; background: var(--soft); }
+.oil-actions .oil-due-details { margin: 0; font-size: .85rem; }
+.oil-form-grid label, .oil-form-grid input { min-width: 0; }
+.oil-optional-fields { margin-top: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.oil-optional-fields summary { cursor: pointer; font-weight: 750; }
+.oil-optional-fields[open] summary { margin-bottom: 12px; }
 .oil-lookup .oil-retry { justify-self: start; padding: 5px 10px; margin: 0; }
 .motul-options { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 11px; }
 .motul-options h4 { margin: 0 0 5px; color: var(--ink); font-size: .9rem; }

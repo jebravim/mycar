@@ -28,7 +28,7 @@ export async function GET() {
       nickname: "", plate: "", brand: "", model: "", year: null, mileage: 0, photo: "", photoBackground: null, motulGuideId: null,
       engine: "", fuel: "", oilViscosity: "", oilSpec: "", oilCapacity: "",
       oilChangeKm: 10000, oilChangeMonths: 12, lastOilChangeDate: "",
-      lastOilChangeMileage: 0, notificationDaysBefore: 7,
+      lastOilChangeMileage: null, notificationDaysBefore: 7,
     },
     maintenance: maintenance.rows,
     parts: parts.rows,

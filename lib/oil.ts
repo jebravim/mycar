@@ -8,7 +8,7 @@ export type OilVehicle = {
   oilChangeKm: number;
   oilChangeMonths: number;
   lastOilChangeDate: string;
-  lastOilChangeMileage: number;
+  lastOilChangeMileage: number | null;
   notificationDaysBefore: number;
 };
 

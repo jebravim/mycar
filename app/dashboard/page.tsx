@@ -20,7 +20,7 @@ type Vehicle = {
   photoBackground: string | null;
   motulGuideId: string | null;
   engine:string; fuel:string; oilViscosity:string; oilSpec:string; oilCapacity:number|string|null;
-  oilChangeKm:number; oilChangeMonths:number; lastOilChangeDate:string; lastOilChangeMileage:number;
+  oilChangeKm:number; oilChangeMonths:number; lastOilChangeDate:string; lastOilChangeMileage:number|null;
   notificationDaysBefore:number;
 };
 type Maintenance = {
@@ -80,7 +80,7 @@ const photoBackgroundOptions = [
 const emptyData: DashboardData = { vehicle:{
   nickname:"",plate:"",brand:"",model:"",year:"",mileage:0,photo:"",photoBackground:null,motulGuideId:null,engine:"",fuel:"",
   oilViscosity:"",oilSpec:"",oilCapacity:"",oilChangeKm:10000,oilChangeMonths:12,
-  lastOilChangeDate:"",lastOilChangeMileage:0,notificationDaysBefore:7,
+  lastOilChangeDate:"",lastOilChangeMileage:null,notificationDaysBefore:7,
 }, maintenance:[], parts:[] };
 const money = (value:number) => Number(value||0).toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 const hasPartPrice = (part: Part) => part.price_recorded || part.price > 0;
@@ -221,6 +221,10 @@ export default function DashboardPage() {
       : { status: "loading", message: "Consultando o Guia Motul Brasil…" };
   const motulOil = lookupView.status === "found" ? lookupView : null;
   const oil = useMemo(() => getOilRecommendation(data.vehicle), [data.vehicle]);
+  const nextOilChange = [
+    oil.dueDate && new Date(`${oil.dueDate}T12:00:00`).toLocaleDateString("pt-BR"),
+    oil.dueMileage !== null && `${number(oil.dueMileage)} km`,
+  ].filter(Boolean).join(" ou ");
   const mayPlanOil = Boolean(motulOil) || (oil.complete
     && ["uncovered", "unavailable", "incomplete"].includes(lookupView.status));
 
@@ -313,6 +317,7 @@ export default function DashboardPage() {
       originalPhoto.current = "";
       setPhotoStatus("");
       notify("Dados do carro salvos");
+      if (currentOilKey !== savedOilKey) focusDashboardDestination("recomendacao-oleo");
     }
     catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
     finally { setSavingVehicle(false); }
@@ -545,7 +550,7 @@ export default function DashboardPage() {
     setData(current => ({ ...current, vehicle: { ...current.vehicle, photoBackground } }));
   }
 
-  function updateVehicleField(key: string, value: string | number) {
+  function updateVehicleField(key: string, value: string | number | null) {
     const identityChanged = ["brand", "model", "year", "engine", "fuel"].includes(key);
     setData(current => ({ ...current, vehicle: { ...current.vehicle,
       motulGuideId: identityChanged ? null : current.vehicle.motulGuideId, [key]: value,
@@ -688,11 +693,12 @@ export default function DashboardPage() {
         <section className={`panel oil-card ${oil.due}`}>
           <div>
             <p className="eyebrow">ÓLEO DO MOTOR</p>
-            <h3>Óleo do seu carro</h3>
+            <h3 id="recomendacao-oleo" tabIndex={-1}>Óleo do seu carro</h3>
             <OilLookupNotice lookup={lookupView} retry={retryOilLookup}/>
           </div>
           <div className="oil-actions">
             {(mayPlanOil || oil.due !== "unknown") && <span className={`oil-status ${oil.due}`}>{oil.due === "overdue" ? "Troca vencida" : oil.due === "soon" ? "Troca próxima" : oil.due === "ok" ? "Dentro do prazo" : "Informe a última troca"}</span>}
+            {nextOilChange && <p className="oil-due-details">Próxima troca até <strong>{nextOilChange}</strong></p>}
             <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => focusDashboardDestination("dados-oleo")}>{mayPlanOil ? "Planejar troca" : "Ver dados do óleo"}</button>
           </div>
         </section>
@@ -868,9 +874,28 @@ export default function DashboardPage() {
         <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={event=>updateVehicleField("engine", event.target.value)}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={event=>updateVehicleField("fuel", event.target.value)}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
         <div className="form-divider"/>
         <h3 id="dados-oleo" tabIndex={-1}>Dados da troca de óleo</h3>
-        <div className="form-grid"><label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilViscosity:e.target.value}}))}/></label><label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilSpec:e.target.value}}))}/></label><label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.01" placeholder="Ex.: 4,25" value={String(data.vehicle.oilCapacity??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilCapacity:e.target.value}}))}/></label><label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeKm:Number(e.target.value)}}))}/></label><label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeMonths:Number(e.target.value)}}))}/></label><label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0,10)||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeDate:e.target.value}}))}/></label><label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeMileage:Number(e.target.value)}}))}/></label><label>Antecedência do alerta<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/></label></div>
+        <div className="form-grid oil-form-grid">
+          <label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0, 10) || ""}
+            onChange={event => updateVehicleField("lastOilChangeDate", event.target.value)}/></label>
+          <label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage ?? ""}
+            onChange={event => updateVehicleField("lastOilChangeMileage", event.target.value === "" ? null : event.target.valueAsNumber)}/></label>
+          <label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm || ""}
+            onChange={event => updateVehicleField("oilChangeKm", Number(event.target.value))}/></label>
+          <label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths || ""}
+            onChange={event => updateVehicleField("oilChangeMonths", Number(event.target.value))}/></label>
+        </div>
+        <details className="oil-optional-fields">
+          <summary>Dados opcionais</summary>
+          <div className="form-grid oil-form-grid">
+            <label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity || ""}
+              onChange={event => updateVehicleField("oilViscosity", event.target.value)}/></label>
+            <label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec || ""}
+              onChange={event => updateVehicleField("oilSpec", event.target.value)}/></label>
+            <label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.01" placeholder="Ex.: 4,25"
+              value={String(data.vehicle.oilCapacity ?? "")} onChange={event => updateVehicleField("oilCapacity", event.target.value)}/></label>
+          </div>
+        </details>
         <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
-        <div className="oil-garage-result"><OilLookupNotice lookup={lookupView} retry={retryOilLookup}/></div>
         </form></div>
         <button type="button" className="ghost-button mobile-signout" disabled={signingOut} onClick={signOut}>
           {signingOut ? "Saindo…" : "Sair da conta"}

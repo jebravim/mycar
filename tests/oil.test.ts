@@ -37,3 +37,13 @@ test("não inventa recomendação quando faltam dados do manual", () => {
   assert.equal(result.complete, false);
   assert.deepEqual(result.missing,["norma do óleo","capacidade com filtro"]);
 });
+
+test("distingue quilometragem em branco de zero ao calcular a troca", () => {
+  const now = new Date("2026-02-01T12:00:00");
+  const dateOnly = getOilRecommendation({ ...baseVehicle, lastOilChangeMileage: null }, now);
+  assert.equal(dateOnly.dueDate, "2027-01-10");
+  assert.equal(dateOnly.dueMileage, null);
+  assert.equal(dateOnly.due, "ok");
+  const withZero = getOilRecommendation({ ...baseVehicle, lastOilChangeMileage: 0 }, now);
+  assert.equal(withZero.dueMileage, 10_000);
+});
