@@ -8,14 +8,37 @@ export async function PUT(request: Request) {
   const mileage = Math.max(0, Number(body.mileage) || 0);
   const year = body.year ? Number(body.year) : null;
   const photo = typeof body.photo === "string" && body.photo.length < 2_000_000 ? body.photo : "";
+  const positiveInt = (value: unknown, fallback: number | null = null) => {
+    const parsed = Math.round(Number(value));
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+  };
+  const oilCapacity = Number(body.oilCapacity);
+  const lastOilChangeMileage = Math.max(0, Number(body.lastOilChangeMileage) || 0) || null;
+  const notificationDays = Math.min(90, Math.max(1, positiveInt(body.notificationDaysBefore, 7) || 7));
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.lastOilChangeDate || "")) ? body.lastOilChangeDate : null;
 
   await dbQuery(
-    `INSERT INTO vehicles (user_id, nickname, plate, brand, model, year, mileage, photo_data, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+    `INSERT INTO vehicles (user_id, nickname, plate, brand, model, year, mileage, photo_data,
+       engine, fuel, oil_viscosity, oil_spec, oil_capacity_l, oil_change_km, oil_change_months,
+       last_oil_change_date, last_oil_change_mileage, notification_days_before, updated_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,now())
      ON CONFLICT (user_id) DO UPDATE SET nickname=EXCLUDED.nickname, plate=EXCLUDED.plate,
      brand=EXCLUDED.brand, model=EXCLUDED.model, year=EXCLUDED.year, mileage=EXCLUDED.mileage,
-     photo_data=EXCLUDED.photo_data, updated_at=now()`,
-    [userId, String(body.nickname || "").slice(0, 80), String(body.plate || "").toUpperCase().slice(0, 8), String(body.brand || "").slice(0, 60), String(body.model || "").slice(0, 80), year, mileage, photo]
+     photo_data=EXCLUDED.photo_data, engine=EXCLUDED.engine, fuel=EXCLUDED.fuel,
+     oil_viscosity=EXCLUDED.oil_viscosity, oil_spec=EXCLUDED.oil_spec,
+     oil_capacity_l=EXCLUDED.oil_capacity_l, oil_change_km=EXCLUDED.oil_change_km,
+     oil_change_months=EXCLUDED.oil_change_months,
+     last_oil_change_date=EXCLUDED.last_oil_change_date,
+     last_oil_change_mileage=EXCLUDED.last_oil_change_mileage,
+     notification_days_before=EXCLUDED.notification_days_before, updated_at=now()`,
+    [
+      userId, String(body.nickname || "").slice(0, 80), String(body.plate || "").toUpperCase().slice(0, 8),
+      String(body.brand || "").slice(0, 60), String(body.model || "").slice(0, 80), year, mileage, photo,
+      String(body.engine || "").slice(0, 80), String(body.fuel || "").slice(0, 30),
+      String(body.oilViscosity || "").slice(0, 30), String(body.oilSpec || "").slice(0, 120),
+      Number.isFinite(oilCapacity) && oilCapacity > 0 ? oilCapacity : null,
+      positiveInt(body.oilChangeKm), positiveInt(body.oilChangeMonths), date, lastOilChangeMileage, notificationDays,
+    ]
   );
   return Response.json({ ok: true });
 }
