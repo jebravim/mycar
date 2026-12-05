@@ -108,7 +108,7 @@ export default function DashboardPage() {
   const [savedOilKey, setSavedOilKey] = useState("");
   const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupView } | null>(null);
   const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
-  const [maintenanceForm,setMaintenanceForm] = useState({title:"",date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),mileage:"",category:"Motor",cost:"",notes:""});
+  const [maintenanceForm,setMaintenanceForm] = useState({title:"",date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),mileage:"",cost:"",notes:""});
   const [partForm, setPartForm] = useState(emptyPartForm);
 
   async function reload() {
@@ -247,7 +247,7 @@ export default function DashboardPage() {
     const notes = motulOil
       ? `Opções do Guia Motul Brasil para ${motulOil.vehicle}. ${motulOil.products.map(product => product.name).join(" / ")}. ${motulOil.url}`
       : `Dados cadastrados para a troca. ${oil.details.join(" • ")}.`;
-    setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",category:"Motor",cost:"",notes});
+    setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",cost:"",notes});
     setModal("maintenance");
   }
 
@@ -580,7 +580,7 @@ export default function DashboardPage() {
           <SummaryCard icon="◇" label="Peças salvas" value={data.parts.length}
             detail={`${money(partsTotal)} na lista`} onClick={() => openView("pecas")}/>
         </div>
-        <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div><span>{item.category}</span></div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
+        <div className="dashboard-columns"><section className="panel"><div className="section-head"><div><p className="eyebrow">AGENDA</p><h3>Próximas manutenções</h3></div><button onClick={()=>setView("manutencoes")}>Ver todas</button></div>{pending.length?<div className="upcoming-list">{pending.slice(0,3).map(item=><div className="upcoming" key={item.id}><time>{dateLabel(item.date)}</time><div><strong>{item.title}</strong><small>{item.mileage?`${number(item.mileage)} km`:"Sem quilometragem"}{item.cost?` • ${money(item.cost)}`:""}</small></div>{item.category && <span>{item.category}</span>}</div>)}</div>:<Empty icon="⌁" title="Nenhuma manutenção planejada" text="Adicione o próximo serviço para começar."/>}</section><section className="panel mileage-card"><p className="eyebrow">ODÔMETRO</p><h3>Quilometragem atual</h3><strong>{number(data.vehicle.mileage)} <small>km</small></strong><p>Atualize em “Minha garagem” para manter os alertas precisos.</p><button className="dark-button" onClick={()=>setView("garagem")}>Atualizar quilometragem</button></section></div>
         <section className={`panel oil-card ${oil.due}`}>
           <div>
             <p className="eyebrow">ÓLEO DO MOTOR</p>
@@ -633,7 +633,7 @@ export default function DashboardPage() {
               <strong>{item.title}</strong>
               {item.done && item.completedDate
                 ? <p>{dateLabel(item.completedDate)} • {number(item.completedMileage ?? 0)} km • {money(item.paidCost ?? 0)} pagos</p>
-                : <p>{dateLabel(item.date)} • {item.category}{item.mileage ? ` • ${number(item.mileage)} km` : ""}{item.cost ? ` • ${money(item.cost)} estimados` : ""}</p>}
+                : <p>{dateLabel(item.date)}{item.category ? ` • ${item.category}` : ""}{item.mileage ? ` • ${number(item.mileage)} km` : ""}{item.cost ? ` • ${money(item.cost)} estimados` : ""}</p>}
               {item.notes && <small>{item.notes}</small>}
             </div>
             <button className="delete-button" aria-label={`Excluir ${item.title}`} onClick={() => deleteMaintenance(item.id)}>×</button>
@@ -740,7 +740,32 @@ export default function DashboardPage() {
 
     <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView} mobile/>
 
-    {modal==="maintenance"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addMaintenance}><div className="modal-head"><div><p className="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Serviço<input required placeholder="Ex.: Troca de óleo" value={maintenanceForm.title} onChange={e=>setMaintenanceForm({...maintenanceForm,title:e.target.value})}/></label><div className="form-grid"><label>Data prevista<input required type="date" value={maintenanceForm.date} onChange={e=>setMaintenanceForm({...maintenanceForm,date:e.target.value})}/></label><label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage} onChange={e=>setMaintenanceForm({...maintenanceForm,mileage:e.target.value})}/></label><label>Categoria<select value={maintenanceForm.category} onChange={e=>setMaintenanceForm({...maintenanceForm,category:e.target.value})}>{["Motor","Freios","Pneus","Elétrica","Suspensão","Documentação","Outro"].map(x=><option key={x}>{x}</option>)}</select></label><label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost} onChange={e=>setMaintenanceForm({...maintenanceForm,cost:e.target.value})}/></label></div><label>Observações<textarea rows={3} value={maintenanceForm.notes} onChange={e=>setMaintenanceForm({...maintenanceForm,notes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar manutenção</button></div></form></div>}
+    {modal === "maintenance" && (
+      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setModal(null); }}>
+        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="maintenance-title" onSubmit={addMaintenance}>
+          <div className="modal-head">
+            <div><p className="eyebrow">NOVA TAREFA</p><h2 id="maintenance-title">Planejar manutenção</h2></div>
+            <button type="button" aria-label="Fechar" onClick={() => setModal(null)}>×</button>
+          </div>
+          <label>Serviço<input required placeholder="Ex.: Troca de óleo e revisão dos freios" value={maintenanceForm.title}
+            onChange={event => setMaintenanceForm({ ...maintenanceForm, title: event.target.value })}/></label>
+          <div className="form-grid">
+            <label>Data prevista<input required type="date" value={maintenanceForm.date}
+              onChange={event => setMaintenanceForm({ ...maintenanceForm, date: event.target.value })}/></label>
+            <label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage}
+              onChange={event => setMaintenanceForm({ ...maintenanceForm, mileage: event.target.value })}/></label>
+            <label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost}
+              onChange={event => setMaintenanceForm({ ...maintenanceForm, cost: event.target.value })}/></label>
+          </div>
+          <label>Observações<textarea rows={3} placeholder="Descreva os serviços que serão feitos" value={maintenanceForm.notes}
+            onChange={event => setMaintenanceForm({ ...maintenanceForm, notes: event.target.value })}/></label>
+          <div className="modal-actions">
+            <button type="button" className="ghost-button" onClick={() => setModal(null)}>Cancelar</button>
+            <button className="primary-button">Salvar manutenção</button>
+          </div>
+        </form>
+      </div>
+    )}
 
     {completion && <div className="modal-backdrop">
       <form className="modal" role="dialog" aria-modal="true" aria-labelledby="completion-title" onSubmit={saveCompletion}>

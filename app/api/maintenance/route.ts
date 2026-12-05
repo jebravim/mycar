@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   const result = await dbQuery<{ id: string }>(
     `INSERT INTO maintenance (user_id,title,scheduled_date,mileage,category,estimated_cost,notes)
      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-    [userId, String(body.title).slice(0,120), body.date, Math.max(0, Number(body.mileage)||0), String(body.category||"Outro").slice(0,40), Math.max(0, Number(body.cost)||0), String(body.notes||"").slice(0,500)]
+    [userId, String(body.title).slice(0,120), body.date, Math.max(0, Number(body.mileage)||0), String(body.category||"").slice(0,40), Math.max(0, Number(body.cost)||0), String(body.notes||"").slice(0,500)]
   );
   return Response.json({ id: result.rows[0].id }, { status: 201 });
 }
