@@ -14,10 +14,12 @@ export async function GET() {
       last_oil_change_mileage AS "lastOilChangeMileage",
       notification_days_before AS "notificationDaysBefore"
       FROM vehicles WHERE user_id = $1`, [userId]),
-    dbQuery(`SELECT id, title, scheduled_date::text AS date, mileage, category, estimated_cost::float8 AS cost, notes, done,
+    dbQuery(`SELECT m.id, title, scheduled_date::text AS date, mileage, category, estimated_cost::float8 AS cost, notes, done,
       completed_date::text AS "completedDate", completed_mileage AS "completedMileage",
-      paid_cost::float8 AS "paidCost", is_oil_change AS "isOilChange"
-      FROM maintenance WHERE user_id = $1 ORDER BY done, completed_date DESC NULLS LAST, scheduled_date, created_at`, [userId]),
+      paid_cost::float8 AS "paidCost", is_oil_change AS "isOilChange", linked_parts AS "linkedParts", used_part_ids AS "usedPartIds",
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'filename',r.filename,'contentType',r.content_type) ORDER BY r.created_at,r.id)
+        FROM maintenance_receipts r WHERE r.maintenance_id=m.id),'[]'::jsonb) AS receipts
+      FROM maintenance m WHERE user_id = $1 ORDER BY done, completed_date DESC NULLS LAST, scheduled_date, created_at`, [userId]),
     dbQuery("SELECT id, name, url, price::float8 AS price, store, image_url AS image, notes, price_source, owned, price_recorded FROM parts WHERE user_id = $1 ORDER BY created_at DESC", [userId]),
   ]);
 

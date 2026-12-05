@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { prepareCommunityPhoto } from "@/lib/car-photo";
+import { preparePhotoAsJpeg } from "@/lib/car-photo";
 import { communityTopics, maxCommunityPhotoBytes, type CommunityComment, type CommunityPage,
-  type CommunityPost, type CommunityTopic, type ReactionKind } from "@/lib/community";
+  type CommunityPost, type CommunityTopic, type CommunityPartOption, type ReactionKind } from "@/lib/community";
 
 const initialPage = { items: [], next: null };
 const dateFormat = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short", timeZone: "America/Sao_Paulo" });
+const partCurrency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const topicLabel = (id: CommunityTopic) => communityTopics.find(topic => topic.id === id)?.label ?? "Geral";
 
 async function communityApi<T>(path = "", options?: RequestInit): Promise<T> {
@@ -30,7 +31,9 @@ function linkName(value: string) {
   return URL.parse(value)?.hostname ?? "Abrir link";
 }
 
-export function Community({ vehicle }: { vehicle: string | null }) {
+export function Community({ vehicle, parts, onPartSaved }: {
+  vehicle: string | null; parts: CommunityPartOption[]; onPartSaved: () => void;
+}) {
   const [topic, setTopic] = useState<CommunityTopic | "">("");
   const [savedOnly, setSavedOnly] = useState(false);
   const [composer, setComposer] = useState(false);
@@ -101,7 +104,7 @@ export function Community({ vehicle }: { vehicle: string | null }) {
       </button>
     </div>
     <div role="status" className="community-status">{notice}</div>
-    {composer && <CommunityComposer vehicle={vehicle} onPublished={published}/>}
+    {composer && <CommunityComposer vehicle={vehicle} parts={parts} onPublished={published}/>}
     <div className="community-filters">
       <div className="community-switch" role="group" aria-label="Publicações">
         <button type="button" aria-pressed={!savedOnly} onClick={() => setSavedOnly(false)}>Feed</button>
@@ -124,6 +127,7 @@ export function Community({ vehicle }: { vehicle: string | null }) {
     <div className="community-posts">
       {page.items.map(post => <CommunityCard key={post.id} post={post}
         onUpdate={changes => updatePost(post.id, changes)}
+        onPartSaved={onPartSaved}
         onRemove={() => setPage(current => ({ ...current, items: current.items.filter(item => item.id !== post.id) }))}/>)}
     </div>
     {page.next && !error && <button type="button" className="ghost-button community-more" disabled={moreBusy}
@@ -131,16 +135,20 @@ export function Community({ vehicle }: { vehicle: string | null }) {
   </section>;
 }
 
-function CommunityComposer({ vehicle, onPublished }: { vehicle: string | null; onPublished: () => void }) {
+function CommunityComposer({ vehicle, parts, onPublished }: {
+  vehicle: string | null; parts: CommunityPartOption[]; onPublished: () => void;
+}) {
   const [body, setBody] = useState("");
   const [topic, setTopic] = useState<CommunityTopic>("geral");
   const [link, setLink] = useState("");
   const [photo, setPhoto] = useState("");
   const [shareVehicle, setShareVehicle] = useState(false);
+  const [recommendedPartId, setRecommendedPartId] = useState("");
   const [loadingPhoto, setLoadingPhoto] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
   const draftId = useRef<string | null>(null);
+  const recommendedPart = parts.find(part => part.id === recommendedPartId);
 
   async function choosePhoto(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -149,7 +157,7 @@ function CommunityComposer({ vehicle, onPublished }: { vehicle: string | null; o
     setError("");
     setLoadingPhoto(true);
     try {
-      setPhoto(await prepareCommunityPhoto(file, maxCommunityPhotoBytes));
+      setPhoto(await preparePhotoAsJpeg(file, maxCommunityPhotoBytes));
     } catch (error) {
       setError(errorText(error));
     } finally {
@@ -166,7 +174,7 @@ function CommunityComposer({ vehicle, onPublished }: { vehicle: string | null; o
       draftId.current ??= crypto.randomUUID();
       await communityApi("", {
         method: "POST",
-        body: JSON.stringify({ id: draftId.current, body, topic, link: link.trim(), shareVehicle, photo: photo.split(",")[1] ?? null }),
+        body: JSON.stringify({ id: draftId.current, body, topic, link: link.trim(), shareVehicle, recommendedPartId, photo: photo.split(",")[1] ?? null }),
       });
       onPublished();
     } catch (error) {
@@ -189,6 +197,14 @@ function CommunityComposer({ vehicle, onPublished }: { vehicle: string | null; o
       <label>Link opcional<input type="url" maxLength={1000} placeholder="https://" value={link}
         onChange={event => setLink(event.target.value)}/></label>
     </div>
+    {parts.length > 0 && <label>
+      Recomendar uma peça da minha lista (opcional)
+      <select value={recommendedPartId} onChange={event => setRecommendedPartId(event.target.value)}>
+        <option value="">Nenhuma peça selecionada</option>
+        {parts.map(part => <option key={part.id} value={part.id}>{part.name} · {part.store}</option>)}
+      </select>
+      {recommendedPart && <small>Quem ler verá {recommendedPart.name}, {recommendedPart.store}, {partCurrency.format(recommendedPart.price)}{recommendedPart.url ? " e o link da peça." : "."}</small>}
+    </label>}
     {vehicle && <label className="community-share-vehicle">
       <input type="checkbox" checked={shareVehicle} onChange={event => setShareVehicle(event.target.checked)}/>
       Mostrar veículo nesta publicação <span>{vehicle}</span>
@@ -210,13 +226,28 @@ function CommunityComposer({ vehicle, onPublished }: { vehicle: string | null; o
   </form>;
 }
 
-function CommunityCard({ post, onUpdate, onRemove }: {
-  post: CommunityPost; onUpdate: (changes: Partial<CommunityPost>) => void; onRemove: () => void;
+function CommunityCard({ post, onUpdate, onPartSaved, onRemove }: {
+  post: CommunityPost; onUpdate: (changes: Partial<CommunityPost>) => void; onPartSaved: () => void; onRemove: () => void;
 }) {
   const [showComments, setShowComments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [count, setCount] = useState(post.comments);
+
+  async function saveRecommendedPart() {
+    if (busy || post.recommendedPartSaved) return;
+    setBusy(true);
+    setError("");
+    try {
+      await communityApi("/save-part", { method: "POST", body: JSON.stringify({ postId: post.id }) });
+      onUpdate({ recommendedPartSaved: true });
+      onPartSaved();
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function react(kind: ReactionKind) {
     if (busy) return;
@@ -261,6 +292,16 @@ function CommunityCard({ post, onUpdate, onRemove }: {
     {post.hasPhoto && <img className="community-post-photo" loading="lazy" alt="Foto da publicação"
       src={`/api/community/photo?id=${post.id}`}/>}
     {post.link && <a className="community-link" href={post.link} target="_blank" rel="nofollow ugc noopener noreferrer">{linkName(post.link)} ↗</a>}
+    {post.recommendedPart && <div className="community-recommended-part">
+      <div>
+        <strong>{post.recommendedPart.name}</strong>
+        <p>{post.recommendedPart.store} · {partCurrency.format(post.recommendedPart.price)}</p>
+        {post.recommendedPart.url && <a className="community-link" href={post.recommendedPart.url}
+          target="_blank" rel="nofollow ugc noopener noreferrer">Abrir link da peça ↗</a>}
+      </div>
+      {!post.own && <button type="button" className="ghost-button" disabled={busy || post.recommendedPartSaved}
+        onClick={saveRecommendedPart}>{post.recommendedPartSaved ? "Salva na lista Quero comprar" : "Salvar na minha lista"}</button>}
+    </div>}
     <div className="community-card-actions">
       <button type="button" aria-pressed={post.liked} disabled={busy} onClick={() => react("like")}>
         <span aria-hidden="true">{post.liked ? "♥" : "♡"}</span> Curtir{post.likes > 0 && ` (${post.likes})`}

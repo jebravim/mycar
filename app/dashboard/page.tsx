@@ -7,6 +7,8 @@ import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completio
 import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
+import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
+import type { ServicePart, ServiceReceipt } from "@/lib/maintenance-details";
 import { communityVehicle } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
@@ -24,9 +26,10 @@ type Vehicle = {
 type Maintenance = {
   id:string; title:string; date:string; mileage:number; category:string; cost:number; notes:string; done:boolean;
   completedDate?: string | null; completedMileage?: number | null; paidCost?: number | null; isOilChange?: boolean;
+  linkedParts?: ServicePart[]; usedPartIds?: string[]; receipts?: ServiceReceipt[];
 };
 type ServiceCompletion = {
-  item: Maintenance; completedDate: string; completedMileage: string; paidCost: string; isOilChange: boolean;
+  item: Maintenance; completedDate: string; completedMileage: string; paidCost: string; isOilChange: boolean; usedPartIds: string[];
 };
 type Part = {
   id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string;
@@ -64,6 +67,10 @@ const dashboardTitles: Record<DashboardView, string> = {
 type OilLookupView = MotulOilLookup | { status: "loading" | "unsaved" | "incomplete"; message: string };
 type PriceLookup = { kind: "checking" | "found" | "missing" | "blocked" | "error"; message: string };
 const emptyPartForm = { name: "", url: "", price: "", store: "", image: "", notes: "", owned: false, priceSource: "manual", suggestedName: "", suggestedStore: "" };
+const newMaintenanceForm = () => ({
+  title: "", date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+  mileage: "", cost: "", notes: "", partIds: [] as string[],
+});
 const photoBackgroundOptions = [
   { label: "Verde", value: null, swatch: "#578937" },
   { label: "Azul", value: "#2964a1", swatch: "#2964a1" },
@@ -106,6 +113,8 @@ export default function DashboardPage() {
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
   const [completion, setCompletion] = useState<ServiceCompletion | null>(null);
   const [savingCompletion, setSavingCompletion] = useState(false);
+  const [editingMaintenance, setEditingMaintenance] = useState<Maintenance | null>(null);
+  const [savingMaintenance, setSavingMaintenance] = useState(false);
   const [toast,setToast] = useState("");
   const [priceStatus, setPriceStatus] = useState<PriceLookup | null>(null);
   const [priceAttempt, setPriceAttempt] = useState(0);
@@ -125,7 +134,7 @@ export default function DashboardPage() {
   const [savedOilKey, setSavedOilKey] = useState("");
   const [oilLookup, setOilLookup] = useState<{ key: string; result: OilLookupView } | null>(null);
   const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
-  const [maintenanceForm,setMaintenanceForm] = useState({title:"",date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),mileage:"",cost:"",notes:""});
+  const [maintenanceForm, setMaintenanceForm] = useState(newMaintenanceForm);
   const [partForm, setPartForm] = useState(emptyPartForm);
 
   async function reload() {
@@ -192,6 +201,9 @@ export default function DashboardPage() {
     item.done && item.completedDate?.startsWith(thisMonth) ? total + (item.paidCost ?? 0) : total, 0);
   const next = pending[0];
   const partsInventory = useMemo(() => summarizeParts(data.parts), [data.parts]);
+  const partsForServices = useMemo(() => new Map(data.parts.map(part => [part.id, {
+    id: part.id, name: part.name, price: part.price, owned: Boolean(part.owned), priceRecorded: hasPartPrice(part),
+  }])), [data.parts]);
   const visibleParts = partsFilter === "all" ? data.parts : data.parts.filter(item => Boolean(item.owned) === (partsFilter === "owned"));
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
   const photoIsCutout = isCutoutPhoto(data.vehicle.photo);
@@ -265,7 +277,9 @@ export default function DashboardPage() {
     const notes = motulOil
       ? `Opções do Guia Motul Brasil para ${motulOil.vehicle}. ${motulOil.products.map(product => product.name).join(" / ")}. ${motulOil.url}`
       : `Dados cadastrados para a troca. ${oil.details.join(" • ")}.`;
-    setMaintenanceForm({title:"Troca de óleo e filtro",date:oil.dueDate||fallback,mileage:oil.dueMileage?String(oil.dueMileage):"",cost:"",notes});
+    setEditingMaintenance(null);
+    setMaintenanceForm({ ...newMaintenanceForm(), title: "Troca de óleo e filtro",
+      date: oil.dueDate || fallback, mileage: oil.dueMileage ? String(oil.dueMileage) : "", notes });
     setModal("maintenance");
   }
 
@@ -304,12 +318,41 @@ export default function DashboardPage() {
     catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
     finally { setSavingVehicle(false); }
   }
-  async function addMaintenance(event:FormEvent) {
+  function openMaintenanceForm(item: Maintenance | null = null) {
+    setEditingMaintenance(item);
+    setMaintenanceForm(item ? {
+      title: item.title, date: item.date.slice(0, 10), mileage: item.mileage ? String(item.mileage) : "",
+      cost: item.cost ? String(item.cost).replace(".", ",") : "", notes: item.notes,
+      partIds: (item.linkedParts ?? []).map(part => part.id),
+    } : newMaintenanceForm());
+    setModal("maintenance");
+  }
+
+  function linkedPartsFor(item: Maintenance) {
+    return (item.linkedParts ?? []).map(part => item.done ? part : partsForServices.get(part.id) ?? { ...part, owned: false });
+  }
+
+  function updateReceipts(id: string, update: (receipts: ServiceReceipt[]) => ServiceReceipt[]) {
+    setData(current => ({ ...current, maintenance: current.maintenance.map(item =>
+      item.id === id ? { ...item, receipts: update(item.receipts ?? []) } : item),
+    }));
+  }
+
+  async function saveMaintenance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingMaintenance) return;
+    const cost = maintenanceForm.cost.trim() ? parsePartPrice(maintenanceForm.cost, { allowZero: true }) : 0;
+    if (cost === null) { notify("Informe um custo válido em reais."); return; }
+    setSavingMaintenance(true);
     try {
-      await api("/api/maintenance",{method:"POST",body:JSON.stringify({...maintenanceForm,cost:Number(maintenanceForm.cost.replace(",","."))||0})});
-      setModal(null); setMaintenanceForm({...maintenanceForm,title:"",mileage:"",cost:"",notes:""}); await reload(); notify("Manutenção planejada");
+      await api("/api/maintenance", { method: editingMaintenance ? "PATCH" : "POST", body: JSON.stringify({
+        ...maintenanceForm, cost, ...(editingMaintenance ? { id: editingMaintenance.id, action: "edit" } : {}),
+      }) });
+      setModal(null);
+      await reload();
+      notify(editingMaintenance ? "Manutenção atualizada" : "Manutenção planejada");
     } catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
+    finally { setSavingMaintenance(false); }
   }
   async function toggleMaintenance(item:Maintenance) {
     if (!item.done || !item.completedDate) {
@@ -319,6 +362,7 @@ export default function DashboardPage() {
         completedMileage: String(item.completedMileage ?? data.vehicle.mileage ?? 0),
         paidCost: item.paidCost == null ? "" : String(item.paidCost).replace(".", ","),
         isOilChange: item.completedDate ? Boolean(item.isOilChange) : isEngineOilService(item.title),
+        usedPartIds: item.usedPartIds ?? [],
       });
       return;
     }
@@ -344,6 +388,7 @@ export default function DashboardPage() {
       await api("/api/maintenance", { method: "PATCH", body: JSON.stringify({
         id: completion.item.id, done: true, completedDate: completion.completedDate,
         completedMileage: Number(completion.completedMileage), paidCost, isOilChange: completion.isOilChange,
+        usedPartIds: completion.usedPartIds,
       }) });
       setCompletion(null);
       await reload();
@@ -599,7 +644,7 @@ export default function DashboardPage() {
             <h2>{carName}</h2>
             <p>{[data.vehicle.brand&&data.vehicle.model?`${data.vehicle.brand} ${data.vehicle.model}`:"",data.vehicle.year,data.vehicle.mileage?`${number(data.vehicle.mileage)} km`:""].filter(Boolean).join(" • ")||"Adicione os dados do seu veículo e acompanhe o que precisa ser feito."}</p>
             <div className="hero-actions">
-              <button className="primary-button" onClick={()=>setModal("maintenance")}>+ Planejar manutenção</button>
+              <button className="primary-button" onClick={() => openMaintenanceForm()}>+ Planejar manutenção</button>
               <button className="ghost-button" onClick={()=>setView("garagem")}>Editar meu carro</button>
             </div>
           </div>
@@ -637,7 +682,7 @@ export default function DashboardPage() {
 
       {view === "manutencoes" && <section>
         <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Serviços" text="Acompanhe os alertas, agende manutenções e consulte seu histórico."
-          button="+ Nova manutenção" onClick={() => setModal("maintenance")}/>
+          button="+ Nova manutenção" onClick={() => openMaintenanceForm()}/>
         <section className="service-alerts" aria-labelledby="alertas-servicos">
           <h3 id="alertas-servicos" tabIndex={-1}>Alertas de manutenção</h3>
           {alerts.length > 0 ? <div className="alert-list">
@@ -663,9 +708,14 @@ export default function DashboardPage() {
             </>}
           </details>
         </section>
+        <div className="service-history-actions">
+          <a className="ghost-button" href="/api/maintenance/history">Baixar histórico em PDF</a>
+        </div>
         <div className="parts-total"><span>Gasto registrado neste mês</span><strong>{money(monthlySpend)}</strong></div>
         <div className="item-list">
-          {data.maintenance.length ? data.maintenance.map(item => <article id={`servico-${item.id}`} tabIndex={-1}
+          {data.maintenance.length ? data.maintenance.map(item => {
+            const linkedParts = linkedPartsFor(item);
+            return <article id={`servico-${item.id}`} tabIndex={-1}
             className={`maintenance-item ${item.done ? "done" : ""}`} key={item.id}>
             <button type="button" className="check"
               aria-label={`${item.done && item.completedDate ? "Reabrir" : "Registrar conclusão de"} ${item.title}`}
@@ -678,7 +728,20 @@ export default function DashboardPage() {
               {item.notes && <small>{item.notes}</small>}
             </div>
             <button className="delete-button" aria-label={`Excluir ${item.title}`} onClick={() => deleteMaintenance(item.id)}>×</button>
-          </article>) : <Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}
+            <div className="service-card-details">
+              {linkedParts.length > 0 && <ul className="service-linked-parts">
+                {linkedParts.map(part => <li key={part.id}><span>{part.name}</span>
+                  <small>{item.done ? (item.usedPartIds?.includes(part.id) ? "Usada" : "Sem uso registrado")
+                    : part.owned ? "Já tenho" : `Falta comprar${part.priceRecorded ? ` · ${money(part.price)}` : ""}`}</small>
+                </li>)}
+              </ul>}
+              {item.done ? <ServiceReceipts serviceId={item.id} receipts={item.receipts ?? []}
+                onAdded={receipt => updateReceipts(item.id, receipts => [...receipts, receipt])}
+                onRemoved={id => updateReceipts(item.id, receipts => receipts.filter(receipt => receipt.id !== id))}/>
+                : <button className="ghost-button" type="button" onClick={() => openMaintenanceForm(item)}>Editar manutenção</button>}
+            </div>
+          </article>;
+          }) : <Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}
         </div>
       </section>}
 
@@ -736,7 +799,8 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {view==="comunidade" && <Community vehicle={communityVehicle(data.vehicle)}/>}
+      {view==="comunidade" && <Community vehicle={communityVehicle(data.vehicle)}
+        parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>}
 
       {view==="garagem"&&<section><SectionIntro eyebrow="MEU VEÍCULO" title="Minha garagem" text="Salve a identificação do carro para consultar o óleo automaticamente."/><div className="garage-grid"><section className="panel photo-panel">
           <div className={data.vehicle.photo ? "photo-preview " + photoStageClass : "photo-preview"} style={photoStyle}>
@@ -792,11 +856,11 @@ export default function DashboardPage() {
     <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView} mobile/>
 
     {modal === "maintenance" && (
-      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setModal(null); }}>
-        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="maintenance-title" onSubmit={addMaintenance}>
+      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingMaintenance) setModal(null); }}>
+        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="maintenance-title" onSubmit={saveMaintenance}>
           <div className="modal-head">
-            <div><p className="eyebrow">NOVA TAREFA</p><h2 id="maintenance-title">Planejar manutenção</h2></div>
-            <button type="button" aria-label="Fechar" onClick={() => setModal(null)}>×</button>
+            <h2 id="maintenance-title">{editingMaintenance ? "Editar manutenção" : "Planejar manutenção"}</h2>
+            <button type="button" aria-label="Fechar" disabled={savingMaintenance} onClick={() => setModal(null)}>×</button>
           </div>
           <label>Serviço<input required placeholder="Ex.: Troca de óleo e revisão dos freios" value={maintenanceForm.title}
             onChange={event => setMaintenanceForm({ ...maintenanceForm, title: event.target.value })}/></label>
@@ -810,9 +874,12 @@ export default function DashboardPage() {
           </div>
           <label>Observações<textarea rows={3} placeholder="Descreva os serviços que serão feitos" value={maintenanceForm.notes}
             onChange={event => setMaintenanceForm({ ...maintenanceForm, notes: event.target.value })}/></label>
+          <ServicePartPicker
+            parts={[...partsForServices.values(), ...(editingMaintenance ? linkedPartsFor(editingMaintenance).filter(part => !partsForServices.has(part.id)) : [])]}
+            selected={maintenanceForm.partIds} onSelect={partIds => setMaintenanceForm(current => ({ ...current, partIds }))}/>
           <div className="modal-actions">
-            <button type="button" className="ghost-button" onClick={() => setModal(null)}>Cancelar</button>
-            <button className="primary-button">Salvar manutenção</button>
+            <button type="button" className="ghost-button" disabled={savingMaintenance} onClick={() => setModal(null)}>Cancelar</button>
+            <button className="primary-button" disabled={savingMaintenance}>{savingMaintenance ? "Salvando…" : "Salvar manutenção"}</button>
           </div>
         </form>
       </div>
@@ -836,6 +903,8 @@ export default function DashboardPage() {
         <label className="completion-oil"><input type="checkbox" checked={completion.isOilChange}
           onChange={event => setCompletion({ ...completion, isOilChange: event.target.checked })}/>
           Foi uma troca de óleo do motor</label>
+        <ServicePartPicker completing parts={linkedPartsFor(completion.item)} selected={completion.usedPartIds}
+          onSelect={usedPartIds => setCompletion({ ...completion, usedPartIds })}/>
         <div className="modal-actions">
           <button type="button" className="ghost-button" disabled={savingCompletion} onClick={() => setCompletion(null)}>Cancelar</button>
           <button className="primary-button" disabled={savingCompletion}>{savingCompletion ? "Registrando…" : "Concluir serviço"}</button>

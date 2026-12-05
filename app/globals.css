@@ -280,6 +280,28 @@
 .push-settings p:empty { margin: 0; }
 .modal .completion-oil { display: flex; align-items: center; }
 .modal .completion-oil input { width: 20px; height: 20px; accent-color: #477124; }
+.service-history-actions { display: flex; margin: 14px 0; }
+.service-history-actions a { text-decoration: none; }
+.maintenance-item.done { opacity: 1; }
+.service-card-details { grid-column: 1 / -1; display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.service-card-details > button, .service-receipts .file-button { justify-self: start; }
+.service-linked-parts, .service-receipts ul { list-style: none; padding: 0; margin: 0; }
+.service-linked-parts li, .service-receipts li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
+.service-linked-parts span, .service-receipts a { overflow-wrap: anywhere; min-width: 0; }
+.service-linked-parts small, .service-receipts small { color: var(--muted); }
+.service-receipts summary { cursor: pointer; font-weight: 750; }
+.service-receipts .file-button { display: inline-flex; margin-top: 9px; }
+.service-receipts > small { display: block; margin-top: 6px; }
+.service-receipts a { color: #385523; }
+.service-part-picker { min-width: 0; border: 1px solid var(--line); border-radius: 12px; margin: 0; padding: 12px; }
+.service-part-picker legend { padding: 0 5px; font-size: .86rem; font-weight: 750; }
+.service-part-options { display: grid; max-height: 190px; overflow: auto; gap: 5px; }
+.modal .service-part-options label { display: flex; align-items: center; min-height: 42px; gap: 9px; color: var(--ink); }
+.service-part-picker label input { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; accent-color: #477124; }
+.service-part-picker small { display: block; color: var(--muted); font-size: .75rem; font-weight: 500; }
+.service-part-total { color: #385523; margin: 9px 0 0; font-size: .84rem; }
+.community-recommended-part { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.community-recommended-part p { margin: 4px 0; color: var(--muted); }
 .motul-picker { margin: 14px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
 .motul-picker summary { cursor: pointer; font-weight: 750; }
 .motul-picker-controls { display: grid; gap: 10px; margin-top: 12px; }

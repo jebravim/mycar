@@ -17,6 +17,7 @@
     "ipaddr.js": "2.5.0",
     "next": "latest",
     "onnxruntime-web": "1.31.1",
+    "pdf-lib": "^1.17.1",
     "pg": "latest",
     "react": "latest",
     "react-dom": "latest",

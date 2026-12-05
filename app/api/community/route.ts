@@ -1,5 +1,5 @@
 import { dbQuery } from "@/lib/db";
-import { communityLink, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPost } from "@/lib/community";
+import { communityLink, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPart, type CommunityPost } from "@/lib/community";
 import { communityError, communityJson, communityMember, communityPage, communityPhoto, parseCommunityCursor } from "@/lib/community-server";
 
 const pageSize = 12;
@@ -13,6 +13,8 @@ export async function GET(request: Request) {
   if ((topic && !isCommunityTopic(topic)) || !cursor) return communityError("Filtro inválido.", 400);
   const { rows } = await dbQuery<CommunityPost>(
     `SELECT p.id, p.author_name AS author, p.body, p.topic, p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
+       p.recommended_part AS "recommendedPart",
+       EXISTS (SELECT 1 FROM parts WHERE user_id=$1 AND source_community_post_id=p.id) AS "recommendedPartSaved",
        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
        p.user_id=$1 AS own,
        (SELECT count(*)::int FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like') AS likes,
@@ -42,6 +44,17 @@ export async function POST(request: Request) {
   if (!isCommunityTopic(topic)) return communityError("Escolha um assunto válido.", 400);
   if (input?.link && !link) return communityError("Informe um link começando com http:// ou https://.", 400);
   if (input?.photo && !photo) return communityError("A foto é inválida ou excede o tamanho permitido.", 400);
+  let part: CommunityPart | null = null;
+  if (input?.recommendedPartId) {
+    if (!isCommunityId(input.recommendedPartId)) return communityError("A peça selecionada é inválida.", 400);
+    const { rows } = await dbQuery<CommunityPart>(
+      `SELECT name,store,price::float8 AS price,url FROM parts
+       WHERE id=$1 AND user_id=$2 AND btrim(store)<>'' AND (price_recorded OR price>0)`,
+      [input.recommendedPartId, member.id],
+    );
+    if (!rows[0]) return communityError("Escolha uma peça da sua lista com loja ou pessoa e preço registrados.", 400);
+    part = { ...rows[0], url: communityLink(rows[0].url) ?? "" };
+  }
   let vehicle = null;
   if (input?.shareVehicle === true) {
     const { rows } = await dbQuery<{ brand: string; model: string; year: number; engine: string }>(
@@ -50,11 +63,11 @@ export async function POST(request: Request) {
     vehicle = rows[0] ? communityVehicle(rows[0]) : null;
   }
   const result = await dbQuery<{ id: string }>(
-    `INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+    `INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo,recommended_part)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
      ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id
      RETURNING id`,
-    [input.id, member.id, member.name, body, topic, link, vehicle, photo],
+    [input.id, member.id, member.name, body, topic, link, vehicle, photo, part],
   );
   return result.rows[0] ? communityJson({ id: result.rows[0].id }, 201) : communityError("Publicação indisponível.", 409);
 }

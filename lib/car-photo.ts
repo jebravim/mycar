@@ -63,7 +63,7 @@ export async function prepareVehiclePhoto(file: File) {
   }
 }
 
-export async function prepareCommunityPhoto(file: File, maxBytes: number) {
+export async function preparePhotoAsJpeg(file: File, maxBytes: number) {
   if (!file.type.startsWith("image/") || file.size > 20_000_000) {
     throw new Error("Escolha uma foto de até 20 MB.");
   }

@@ -9,6 +9,8 @@ export const communityTopics = [
 
 export type CommunityTopic = typeof communityTopics[number]["id"];
 export type ReactionKind = "like" | "save";
+export type CommunityPart = { name: string; store: string; price: number; url: string };
+export type CommunityPartOption = CommunityPart & { id: string };
 export type CommunityPost = {
   id: string;
   author: string;
@@ -23,6 +25,8 @@ export type CommunityPost = {
   comments: number;
   liked: boolean;
   saved: boolean;
+  recommendedPart?: CommunityPart | null;
+  recommendedPartSaved?: boolean;
 };
 export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean };
 export type CommunityPage<T> = { items: T[]; next: string | null };
