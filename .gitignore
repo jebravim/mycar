@@ -1,0 +1,12 @@
+.next/
+node_modules/
+.env*
+!.env.example
+.vercel/
+outputs/
+*.tar.gz
+next-env.d.ts
+*.tsbuildinfo
+
+.vercel
+.env*
