@@ -1,7 +1,8 @@
 import { load } from "cheerio/slim";
 import { matchOnixEngine, MOTUL_GUIDE_URL, normalizeVehicleText, type MotulOilLookup, type MotulProduct, type OilIdentity } from "./oil-lookup.ts";
 
-type Guide = { id: string; model: string; year: number; version: string; vehicle: string };
+export type Guide = { id: string; model: string; year: number; version: string; vehicle: string };
+export type GuideResolution = { guide?: Guide; prompt?: string };
 
 const audi16: Guide = {
   id: "eyJpZCI6ImV5SnBaQ0k2T1RrME9Dd2lZeUk2SWpFaUxDSnRJam8yTkRjNUxDSjVJam9pTWpBeE1TSjkiLCJwcm92aWRlcklkIjoxfQ",
@@ -62,7 +63,9 @@ export async function readMotulGuide(guide: Guide) {
   return products;
 }
 
-export async function lookupMotulOil(identity: OilIdentity, readGuide = readMotulGuide): Promise<MotulOilLookup | undefined> {
+export async function lookupMotulOil(
+  identity: OilIdentity, readGuide = readMotulGuide, resolve?: (identity: OilIdentity) => Promise<GuideResolution>,
+): Promise<MotulOilLookup | undefined> {
   const brand = normalizeVehicleText(identity.brand);
   const model = normalizeVehicleText(identity.model);
   const year = Number(identity.year);
@@ -84,6 +87,13 @@ export async function lookupMotulOil(identity: OilIdentity, readGuide = readMotu
     else if (!engine || engine === "1.0" || engine === "1.0 flex") prompt = "Informe se o Onix é 1.0 aspirado ou 1.0 turbo.";
   }
 
+  if (resolve && (identity.motulGuideId || (!guide && !prompt))) {
+    try {
+      ({ guide, prompt } = await resolve(identity));
+    } catch {
+      return { status: "unavailable", message: "O catálogo da Motul está indisponível no momento.", url: MOTUL_GUIDE_URL };
+    }
+  }
   if (!guide) return prompt
     ? { status: "select", message: prompt, url: MOTUL_GUIDE_URL }
     : { status: "uncovered", message: "Selecione a versão do seu veículo no Guia Motul Brasil.", url: MOTUL_GUIDE_URL };

@@ -43,12 +43,27 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+self.addEventListener("push", (event) => {
+  const data = event.data?.json() || {};
+  event.waitUntil(self.registration.showNotification(data.title || "MyCar", {
+    body: data.body || "Há um lembrete no MyCar.",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/badge-96.png",
+    tag: "mycar-maintenance",
+    data: { url: data.url },
+  }));
+});
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const address = new URL(event.notification.data?.url || "/dashboard", self.location.origin);
+  const url = address.origin === self.location.origin && address.pathname === "/dashboard" ? address.href : "/dashboard";
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
       const open = windows.find((client) => "focus" in client);
-      return open ? open.focus() : self.clients.openWindow("/dashboard");
+      if (!open) return self.clients.openWindow(url);
+      const navigated = await open.navigate(url);
+      return navigated ? navigated.focus() : self.clients.openWindow(url);
     })
   );
 });

@@ -49,8 +49,10 @@ export function getOilRecommendation(vehicle: OilVehicle, now = new Date()): Oil
   if (!Number(vehicle.oilCapacity)) missing.push("capacidade com filtro");
 
   const dueDate = addMonths(vehicle.lastOilChangeDate, Number(vehicle.oilChangeMonths));
-  const dueMileage = Number(vehicle.lastOilChangeMileage) && Number(vehicle.oilChangeKm)
-    ? Number(vehicle.lastOilChangeMileage) + Number(vehicle.oilChangeKm)
+  const lastMileage = Number(vehicle.lastOilChangeMileage);
+  const hasLastMileage = vehicle.lastOilChangeMileage != null && (lastMileage > 0 || Boolean(vehicle.lastOilChangeDate));
+  const dueMileage = hasLastMileage && Number(vehicle.oilChangeKm)
+    ? lastMileage + Number(vehicle.oilChangeKm)
     : null;
   const deadline = localDate(dueDate);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);

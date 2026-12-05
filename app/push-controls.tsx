@@ -1,0 +1,102 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+function applicationServerKey(value: string) {
+  const encoded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
+  return Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+}
+
+async function pushApi(method: string, body?: unknown) {
+  const response = await fetch("/api/push", {
+    method, headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store",
+    signal: AbortSignal.timeout(8_000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? "Não foi possível atualizar os avisos deste dispositivo.");
+  return result;
+}
+
+export async function removeDevicePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager.getSubscription();
+  if (!subscription) return;
+  const deleted = await Promise.allSettled([
+    pushApi("DELETE", { endpoint: subscription.endpoint }),
+    subscription.unsubscribe(),
+  ]);
+  if (deleted.every(result => result.status === "rejected")) throw new Error("Não foi possível desativar os avisos.");
+}
+
+export function PushControls() {
+  const [setup, setSetup] = useState<{ registration: ServiceWorkerRegistration; key: Uint8Array<ArrayBuffer> } | null>(null);
+  const [active, setActive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
+      || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const standalone = matchMedia("(display-mode: standalone)").matches
+      || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (ios && !standalone) {
+      setMessage("No iPhone ou iPad, adicione o MyCar à Tela de Início e abra pelo ícone para ativar os avisos.");
+      return;
+    }
+    if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
+      setMessage("Este navegador não oferece avisos com o app fechado.");
+      return;
+    }
+    let cancelled = false;
+    Promise.all([navigator.serviceWorker.ready, pushApi("GET")])
+      .then(async ([registration, data]) => {
+        const subscription = await registration.pushManager.getSubscription();
+        const active = subscription && Notification.permission === "granted"
+          ? (await pushApi("POST", { endpoint: subscription.endpoint })).active === true : false;
+        if (cancelled) return;
+        setSetup({ registration, key: applicationServerKey(data.publicKey) });
+        setActive(active);
+      })
+      .catch(error => { if (!cancelled) setMessage(error instanceof Error ? error.message : "Avisos indisponíveis."); });
+    return () => { cancelled = true; };
+  }, []);
+
+  async function toggle() {
+    if (!setup || busy) return;
+    setMessage("");
+    setBusy(true);
+    try {
+      if (active) {
+        await removeDevicePush();
+        setActive(false);
+        setMessage("Avisos desativados neste dispositivo.");
+      } else {
+        const subscription = await setup.registration.pushManager.subscribe({
+          userVisibleOnly: true, applicationServerKey: setup.key,
+        });
+        await pushApi("PUT", subscription.toJSON());
+        setActive(true);
+        setMessage("Avisos ativados neste dispositivo.");
+      }
+    } catch (error) {
+      setMessage(Notification.permission === "denied"
+        ? "Permita notificações nas configurações do navegador e tente novamente."
+        : error instanceof Error ? error.message : "Não foi possível atualizar os avisos.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="panel push-settings">
+    <div>
+      <h3>Avisos com o app fechado</h3>
+      <p>Receba lembretes de serviços e trocas de óleo neste dispositivo.</p>
+      <p role="status">{message || (active ? "Avisos ativados." : "")}</p>
+    </div>
+    <button type="button" className="dark-button" onClick={toggle} disabled={!setup || busy}>
+      {busy ? "Aguarde…" : active ? "Desativar avisos" : "Ativar avisos"}
+    </button>
+  </section>;
+}

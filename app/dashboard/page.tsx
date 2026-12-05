@@ -3,6 +3,9 @@
 import { ChangeEvent, type CSSProperties, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
+import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completion";
+import { PushControls, removeDevicePush } from "@/app/push-controls";
+import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
 import { isCutoutPhoto, prepareVehiclePhoto, removeVehicleBackground } from "@/lib/car-photo";
 import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/part-price";
@@ -10,11 +13,18 @@ import { parsePartPrice, partPriceMessage, type ProductPreview } from "@/lib/par
 type Vehicle = {
   nickname:string; plate:string; brand:string; model:string; year:number|string|null; mileage:number; photo:string;
   photoBackground: string | null;
+  motulGuideId: string | null;
   engine:string; fuel:string; oilViscosity:string; oilSpec:string; oilCapacity:number|string|null;
   oilChangeKm:number; oilChangeMonths:number; lastOilChangeDate:string; lastOilChangeMileage:number;
   notificationDaysBefore:number;
 };
-type Maintenance = { id:string; title:string; date:string; mileage:number; category:string; cost:number; notes:string; done:boolean };
+type Maintenance = {
+  id:string; title:string; date:string; mileage:number; category:string; cost:number; notes:string; done:boolean;
+  completedDate?: string | null; completedMileage?: number | null; paidCost?: number | null; isOilChange?: boolean;
+};
+type ServiceCompletion = {
+  item: Maintenance; completedDate: string; completedMileage: string; paidCost: string; isOilChange: boolean;
+};
 type Part = { id:string; name:string; url:string; price:number; store:string; image:string; notes:string; price_source:string };
 type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
 type CareAlert = { id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem" };
@@ -29,7 +39,7 @@ const photoBackgroundOptions = [
 ];
 
 const emptyData: DashboardData = { vehicle:{
-  nickname:"",plate:"",brand:"",model:"",year:"",mileage:0,photo:"",photoBackground:null,engine:"",fuel:"",
+  nickname:"",plate:"",brand:"",model:"",year:"",mileage:0,photo:"",photoBackground:null,motulGuideId:null,engine:"",fuel:"",
   oilViscosity:"",oilSpec:"",oilCapacity:"",oilChangeKm:10000,oilChangeMonths:12,
   lastOilChangeDate:"",lastOilChangeMileage:0,notificationDaysBefore:7,
 }, maintenance:[], parts:[] };
@@ -52,6 +62,8 @@ export default function DashboardPage() {
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
+  const [completion, setCompletion] = useState<ServiceCompletion | null>(null);
+  const [savingCompletion, setSavingCompletion] = useState(false);
   const [toast,setToast] = useState("");
   const [priceStatus, setPriceStatus] = useState<PriceLookup | null>(null);
   const [priceAttempt, setPriceAttempt] = useState(0);
@@ -84,6 +96,28 @@ export default function DashboardPage() {
   useEffect(()=>{ reload(); },[]);
 
   useEffect(() => {
+    if (loading) return;
+    const params = new URLSearchParams(location.search);
+    const tab = params.get("view");
+    if (tab !== "manutencoes" && tab !== "garagem") return;
+    setView(tab);
+  }, [loading]);
+
+  useEffect(() => {
+    if (view !== "manutencoes" && view !== "garagem") return;
+    const params = new URLSearchParams(location.search);
+    if (params.get("view") !== view) return;
+    const service = params.get("service");
+    const target = service && view === "manutencoes" ? "servico-" + service
+      : view === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "";
+    const destination = target ? document.getElementById(target) : null;
+    if (destination) {
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: "center" });
+    }
+  }, [view]);
+
+  useEffect(() => {
     if (!focusSummaryDestination.current) return;
     focusSummaryDestination.current = false;
     viewHeading.current?.focus({ preventScroll: true });
@@ -101,6 +135,7 @@ export default function DashboardPage() {
     if (signingOut) return;
     setSigningOut(true);
     try {
+      await removeDevicePush().catch(() => undefined);
       const { error } = await authClient.signOut();
       if (error) throw error;
       window.location.replace("/");
@@ -111,6 +146,9 @@ export default function DashboardPage() {
   }
 
   const pending = useMemo(()=>data.maintenance.filter(item=>!item.done).sort((a,b)=>a.date.localeCompare(b.date)),[data.maintenance]);
+  const thisMonth = maintenanceDate().slice(0, 7);
+  const monthlySpend = data.maintenance.reduce((total, item) =>
+    item.done && item.completedDate?.startsWith(thisMonth) ? total + (item.paidCost ?? 0) : total, 0);
   const next = pending[0];
   const partsTotal = data.parts.reduce((sum,item)=>sum+Number(item.price||0),0);
   const carName = data.vehicle.nickname || [data.vehicle.brand,data.vehicle.model].filter(Boolean).join(" ") || "Seu carro merece cuidado.";
@@ -180,23 +218,6 @@ export default function DashboardPage() {
     return items.sort((a,b)=>a.severity===b.severity?0:a.severity==="urgent"?-1:1);
   },[pending,data.vehicle.mileage,data.vehicle.notificationDaysBefore,oil]);
 
-  useEffect(()=>{
-    if(loading || !alerts.length || typeof Notification==="undefined" || Notification.permission!=="granted") return;
-    const day=new Date().toISOString().slice(0,10), key=`mycar-notification-${day}-${alerts[0].id}`;
-    if(localStorage.getItem(key)) return;
-    new Notification("MyCar",{body:`${alerts[0].title}. ${alerts[0].text}`,icon:"/icons/icon-192.png",badge:"/icons/badge-96.png"});
-    localStorage.setItem(key,"1");
-  },[alerts,loading]);
-
-  async function enableBrowserNotifications() {
-    if(typeof Notification==="undefined") return notify("Este navegador não oferece notificações.");
-    const permission=await Notification.requestPermission();
-    if(permission==="granted") {
-      notify("Notificações do navegador ativadas");
-      new Notification("MyCar",{body:"Você receberá avisos ao abrir o aplicativo.",icon:"/icons/icon-192.png",badge:"/icons/badge-96.png"});
-    } else notify("Permissão de notificações não concedida");
-  }
-
   function planOilChange() {
     const fallback=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
     const notes = motulOil
@@ -232,7 +253,47 @@ export default function DashboardPage() {
     } catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
   }
   async function toggleMaintenance(item:Maintenance) {
-    await api("/api/maintenance",{method:"PATCH",body:JSON.stringify({id:item.id,done:!item.done})}); await reload();
+    if (!item.done || !item.completedDate) {
+      setCompletion({
+        item,
+        completedDate: item.completedDate ?? maintenanceDate(),
+        completedMileage: String(item.completedMileage ?? data.vehicle.mileage ?? 0),
+        paidCost: item.paidCost == null ? "" : String(item.paidCost).replace(".", ","),
+        isOilChange: item.completedDate ? Boolean(item.isOilChange) : isEngineOilService(item.title),
+      });
+      return;
+    }
+    try {
+      await api("/api/maintenance", {method:"PATCH",body:JSON.stringify({id:item.id,done:false})});
+      await reload();
+      notify("Serviço reaberto");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Não foi possível reabrir o serviço.");
+    }
+  }
+
+  async function saveCompletion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!completion || savingCompletion) return;
+    const paidCost = /^0+(?:[.,]0{1,2})?$/.test(completion.paidCost.trim()) ? 0 : parsePartPrice(completion.paidCost);
+    if (paidCost === null || !completion.completedMileage.trim()) {
+      notify("Informe o valor pago e a quilometragem.");
+      return;
+    }
+    setSavingCompletion(true);
+    try {
+      await api("/api/maintenance", { method: "PATCH", body: JSON.stringify({
+        id: completion.item.id, done: true, completedDate: completion.completedDate,
+        completedMileage: Number(completion.completedMileage), paidCost, isOilChange: completion.isOilChange,
+      }) });
+      setCompletion(null);
+      await reload();
+      notify(completion.isOilChange ? "Troca de óleo registrada" : "Serviço concluído");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Não foi possível concluir o serviço.");
+    } finally {
+      setSavingCompletion(false);
+    }
   }
   async function deleteMaintenance(id:string) {
     if(!confirm("Excluir esta manutenção?")) return;
@@ -360,6 +421,23 @@ export default function DashboardPage() {
     setData(current => ({ ...current, vehicle: { ...current.vehicle, photoBackground } }));
   }
 
+  function updateVehicleField(key: string, value: string | number) {
+    const identityChanged = ["brand", "model", "year", "engine", "fuel"].includes(key);
+    setData(current => ({ ...current, vehicle: { ...current.vehicle,
+      motulGuideId: identityChanged ? null : current.vehicle.motulGuideId, [key]: value,
+    } }));
+  }
+
+  function selectMotulVehicle(selection: MotulVehicleSelection) {
+    setData(current => {
+      const sameVehicle = current.vehicle.brand.toLowerCase() === selection.brand.toLowerCase()
+        && current.vehicle.model.toLowerCase() === selection.model.toLowerCase()
+        && Number(current.vehicle.year) === selection.year && current.vehicle.engine.toLowerCase() === selection.engine.toLowerCase();
+      return { ...current, vehicle: { ...current.vehicle, ...selection, fuel: sameVehicle ? current.vehicle.fuel : "" } };
+    });
+    notify("Veículo preenchido. Salve para consultar o óleo.");
+  }
+
   async function applyPhotoCutout(photo: string, job: number) {
     setPhotoStatus("Recortando o fundo da foto…");
     try {
@@ -463,9 +541,28 @@ export default function DashboardPage() {
         </section>
       </>}
 
-      {view==="alertas"&&<section><SectionIntro eyebrow="CENTRAL DE NOTIFICAÇÕES" title="Notificações" text={`Os avisos consideram data, quilometragem e uma antecedência de ${data.vehicle.notificationDaysBefore||7} dias.`} button="Ativar no navegador" onClick={enableBrowserNotifications}/>{alerts.length?<div className="alert-list">{alerts.map(item=><article className={`alert-card ${item.severity}`} key={item.id}><span>{item.severity==="urgent"?"!":"◷"}</span><div><strong>{item.title}</strong><p>{item.text}</p></div><button onClick={()=>setView(item.target)}>Ver detalhes</button></article>)}</div>:<Empty icon="✓" title="Nenhum aviso pendente" text="Suas manutenções estão dentro dos limites cadastrados."/>}<section className="panel notification-settings"><div><p className="eyebrow">PREFERÊNCIAS</p><h3>Quando avisar</h3><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div><label>Antecedência<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/><span>dias</span></label><button className="primary-button" onClick={async()=>{try{await persistVehicle(data.vehicle);notify("Preferência salva")}catch(error){notify(error instanceof Error?error.message:"Falha ao salvar")}}}>Salvar preferência</button></section></section>}
+      {view==="alertas"&&<section><SectionIntro eyebrow="CENTRAL DE NOTIFICAÇÕES" title="Notificações" text={`Os avisos consideram data, quilometragem e uma antecedência de ${data.vehicle.notificationDaysBefore||7} dias.`}/><PushControls/>{alerts.length?<div className="alert-list">{alerts.map(item=><article className={`alert-card ${item.severity}`} key={item.id}><span>{item.severity==="urgent"?"!":"◷"}</span><div><strong>{item.title}</strong><p>{item.text}</p></div><button onClick={()=>setView(item.target)}>Ver detalhes</button></article>)}</div>:<Empty icon="✓" title="Nenhum aviso pendente" text="Suas manutenções estão dentro dos limites cadastrados."/>}<section className="panel notification-settings"><div><p className="eyebrow">PREFERÊNCIAS</p><h3>Quando avisar</h3><p>Escolha quantos dias antes de uma manutenção você quer receber o alerta.</p></div><label>Antecedência<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/><span>dias</span></label><button className="primary-button" onClick={async()=>{try{await persistVehicle(data.vehicle);notify("Preferência salva")}catch(error){notify(error instanceof Error?error.message:"Falha ao salvar")}}}>Salvar preferência</button></section></section>}
 
-      {view==="manutencoes"&&<section><SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Manutenções" text="Organize os próximos serviços e mantenha um histórico do que já foi feito." button="+ Nova manutenção" onClick={()=>setModal("maintenance")}/><div className="item-list">{data.maintenance.length?data.maintenance.map(item=><article className={`maintenance-item ${item.done?"done":""}`} key={item.id}><button className="check" onClick={()=>toggleMaintenance(item)}>{item.done?"✓":""}</button><div><strong>{item.title}</strong><p>{dateLabel(item.date)} • {item.category}{item.mileage?` • ${number(item.mileage)} km`:""}{item.cost?` • ${money(item.cost)}`:""}</p>{item.notes&&<small>{item.notes}</small>}</div><button className="delete-button" onClick={()=>deleteMaintenance(item.id)}>×</button></article>):<Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}</div></section>}
+      {view === "manutencoes" && <section>
+        <SectionIntro eyebrow="SEU PLANO DE CUIDADOS" title="Manutenções" text="Organize os próximos serviços e mantenha um histórico do que já foi feito." button="+ Nova manutenção" onClick={() => setModal("maintenance")}/>
+        <div className="parts-total"><span>Gasto registrado neste mês</span><strong>{money(monthlySpend)}</strong></div>
+        <div className="item-list">
+          {data.maintenance.length ? data.maintenance.map(item => <article id={`servico-${item.id}`} tabIndex={-1}
+            className={`maintenance-item ${item.done ? "done" : ""}`} key={item.id}>
+            <button type="button" className="check"
+              aria-label={`${item.done && item.completedDate ? "Reabrir" : "Registrar conclusão de"} ${item.title}`}
+              onClick={() => toggleMaintenance(item)}>{item.done ? "✓" : ""}</button>
+            <div>
+              <strong>{item.title}</strong>
+              {item.done && item.completedDate
+                ? <p>{dateLabel(item.completedDate)} • {number(item.completedMileage ?? 0)} km • {money(item.paidCost ?? 0)} pagos</p>
+                : <p>{dateLabel(item.date)} • {item.category}{item.mileage ? ` • ${number(item.mileage)} km` : ""}{item.cost ? ` • ${money(item.cost)} estimados` : ""}</p>}
+              {item.notes && <small>{item.notes}</small>}
+            </div>
+            <button className="delete-button" aria-label={`Excluir ${item.title}`} onClick={() => deleteMaintenance(item.id)}>×</button>
+          </article>) : <Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}
+        </div>
+      </section>}
 
       {view === "pecas" && (
         <section>
@@ -544,12 +641,14 @@ export default function DashboardPage() {
                 onChange={event => setPhotoBackground(event.target.value)}/>
             </label>
           </fieldset>}
-        </section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3><div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,[key]:["year","mileage"].includes(key)?Number(e.target.value):e.target.value}}))}/></label>)}</div>
+        </section><form className="panel vehicle-form" onSubmit={saveVehicle}><p className="eyebrow">DADOS DO CARRO</p><h3>Identificação</h3>
+        <MotulPicker onSelect={selectMotulVehicle}/>
+        <div className="form-grid">{[["nickname","Apelido do carro","Meu Civic"],["plate","Placa","ABC1D23"],["brand","Marca","Honda"],["model","Modelo","Civic"],["year","Ano-modelo","2022"],["mileage","Quilometragem atual","45000"]].map(([key,label,placeholder])=><label key={key}>{label}<input type={["year","mileage"].includes(key)?"number":"text"} placeholder={placeholder} value={String(data.vehicle[key as keyof Vehicle]??"")} onChange={event=>updateVehicleField(key, ["year","mileage"].includes(key) ? Number(event.target.value) : event.target.value)}/></label>)}</div>
         <div className="form-divider"/>
         <h3>Motorização</h3>
-        <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,engine:e.target.value}}))}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,fuel:e.target.value}}))}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
+        <div className="form-grid"><label>Motor ou código do motor<input placeholder="Ex.: 1.0 turbo" value={data.vehicle.engine||""} onChange={event=>updateVehicleField("engine", event.target.value)}/></label><label>Combustível<select value={data.vehicle.fuel||""} onChange={event=>updateVehicleField("fuel", event.target.value)}><option value="">Selecione</option>{["Flex","Gasolina","Etanol","Diesel","Híbrido"].map(x=><option key={x}>{x}</option>)}</select></label></div>
         <div className="form-divider"/>
-        <h3>Dados da troca de óleo</h3>
+        <h3 id="dados-oleo" tabIndex={-1}>Dados da troca de óleo</h3>
         <div className="form-grid"><label>Viscosidade SAE<input placeholder="Ex.: 5W-30" value={data.vehicle.oilViscosity||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilViscosity:e.target.value}}))}/></label><label>Norma exigida<input placeholder="Ex.: API SP / ILSAC GF-6" value={data.vehicle.oilSpec||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilSpec:e.target.value}}))}/></label><label>Capacidade com filtro (L)<input type="number" min="0.1" max="20" step="0.01" placeholder="Ex.: 4,25" value={String(data.vehicle.oilCapacity??"")} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilCapacity:e.target.value}}))}/></label><label>Intervalo da troca (km)<input type="number" min="1" placeholder="10000" value={data.vehicle.oilChangeKm||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeKm:Number(e.target.value)}}))}/></label><label>Intervalo da troca (meses)<input type="number" min="1" max="60" placeholder="12" value={data.vehicle.oilChangeMonths||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,oilChangeMonths:Number(e.target.value)}}))}/></label><label>Data da última troca<input type="date" value={data.vehicle.lastOilChangeDate?.slice(0,10)||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeDate:e.target.value}}))}/></label><label>Km na última troca<input type="number" min="0" placeholder="40000" value={data.vehicle.lastOilChangeMileage||""} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,lastOilChangeMileage:Number(e.target.value)}}))}/></label><label>Antecedência do alerta<input type="number" min="1" max="90" value={data.vehicle.notificationDaysBefore||7} onChange={e=>setData(current=>({...current,vehicle:{...current.vehicle,notificationDaysBefore:Number(e.target.value)}}))}/></label></div>
         <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
         <div className="oil-garage-result"><OilLookupNotice lookup={lookupView} retry={retryOilLookup}/></div>
@@ -563,6 +662,31 @@ export default function DashboardPage() {
     <nav className="mobile-nav">{[["inicio","⌂","Início"],["alertas","●","Alertas"],["manutencoes","⌁","Serviços"],["pecas","◇","Peças"],["garagem","▧","Garagem"]].map(([id,icon,label])=><button key={id} className={view===id?"active":""} onClick={()=>setView(id)}><span>{icon}</span>{label}{id==="alertas"&&alerts.length>0?<b>{alerts.length}</b>:null}</button>)}</nav>
 
     {modal==="maintenance"&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setModal(null)}}><form className="modal" onSubmit={addMaintenance}><div className="modal-head"><div><p className="eyebrow">NOVA TAREFA</p><h2>Planejar manutenção</h2></div><button type="button" onClick={()=>setModal(null)}>×</button></div><label>Serviço<input required placeholder="Ex.: Troca de óleo" value={maintenanceForm.title} onChange={e=>setMaintenanceForm({...maintenanceForm,title:e.target.value})}/></label><div className="form-grid"><label>Data prevista<input required type="date" value={maintenanceForm.date} onChange={e=>setMaintenanceForm({...maintenanceForm,date:e.target.value})}/></label><label>Quilometragem prevista<input type="number" placeholder="50000" value={maintenanceForm.mileage} onChange={e=>setMaintenanceForm({...maintenanceForm,mileage:e.target.value})}/></label><label>Categoria<select value={maintenanceForm.category} onChange={e=>setMaintenanceForm({...maintenanceForm,category:e.target.value})}>{["Motor","Freios","Pneus","Elétrica","Suspensão","Documentação","Outro"].map(x=><option key={x}>{x}</option>)}</select></label><label>Custo estimado<input inputMode="decimal" placeholder="350,00" value={maintenanceForm.cost} onChange={e=>setMaintenanceForm({...maintenanceForm,cost:e.target.value})}/></label></div><label>Observações<textarea rows={3} value={maintenanceForm.notes} onChange={e=>setMaintenanceForm({...maintenanceForm,notes:e.target.value})}/></label><div className="modal-actions"><button type="button" className="ghost-button" onClick={()=>setModal(null)}>Cancelar</button><button className="primary-button">Salvar manutenção</button></div></form></div>}
+
+    {completion && <div className="modal-backdrop">
+      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="completion-title" onSubmit={saveCompletion}>
+        <div className="modal-head">
+          <h2 id="completion-title">Registrar conclusão</h2>
+          <button type="button" aria-label="Fechar" disabled={savingCompletion} onClick={() => setCompletion(null)}>×</button>
+        </div>
+        <strong>{completion.item.title}</strong>
+        <div className="form-grid">
+          <label>Data do serviço<input type="date" required max={maintenanceDate()} value={completion.completedDate}
+            onChange={event => setCompletion({ ...completion, completedDate: event.target.value })}/></label>
+          <label>Quilometragem (km)<input type="number" required min="0" step="1" value={completion.completedMileage}
+            onChange={event => setCompletion({ ...completion, completedMileage: event.target.value })}/></label>
+          <label>Valor pago (R$)<input inputMode="decimal" required placeholder="0,00" value={completion.paidCost}
+            onChange={event => setCompletion({ ...completion, paidCost: event.target.value })}/></label>
+        </div>
+        <label className="completion-oil"><input type="checkbox" checked={completion.isOilChange}
+          onChange={event => setCompletion({ ...completion, isOilChange: event.target.checked })}/>
+          Foi uma troca de óleo do motor</label>
+        <div className="modal-actions">
+          <button type="button" className="ghost-button" disabled={savingCompletion} onClick={() => setCompletion(null)}>Cancelar</button>
+          <button className="primary-button" disabled={savingCompletion}>{savingCompletion ? "Registrando…" : "Concluir serviço"}</button>
+        </div>
+      </form>
+    </div>}
 
     {modal === "part" && (
       <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingPart) setModal(null); }}>

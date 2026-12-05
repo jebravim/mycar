@@ -19,13 +19,15 @@
     "onnxruntime-web": "1.31.1",
     "pg": "latest",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "latest",
     "@types/pg": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
+    "@types/web-push": "^3.6.4",
     "typescript": "latest"
   }
 }
