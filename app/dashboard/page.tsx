@@ -687,7 +687,7 @@ export default function DashboardPage() {
           <div className="parts-grid">
             {visibleParts.length ? visibleParts.map(item => (
               <article className="part-card" key={item.id}>
-                {item.image ? <img src={item.image} alt=""/> : <span className="part-placeholder">◇</span>}
+                {item.image && <img src={item.image} alt=""/>}
                 <button className="delete-button" aria-label="Excluir peça" disabled={partBusy !== null} onClick={() => deletePart(item.id)}>×</button>
                 <h3>{item.name}</h3>
                 <p>{item.store || "Loja ou pessoa não informada"}</p>
