@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth/client";
 import { LegalAgreement, type AgreementDocuments } from "@/app/legal-agreement";
@@ -72,7 +74,7 @@ export default function AcceptanceForm({ destination, pendingSignup, documents, 
         <p>Leia os documentos para continuar usando o MyCar.</p>
         <form className="legal-form" onSubmit={submit}>
           <LegalAgreement documents={documents} />
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
           <div className="management-actions">
             <button className="primary-button" disabled={busy}>{busy ? "Aguarde…" : "Confirmar e continuar"}</button>
             <button type="button" className="ghost-button" disabled={busy} onClick={signOut}>Sair da conta</button>

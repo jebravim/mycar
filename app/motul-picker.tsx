@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useState } from "react";
 import { MOTUL_GUIDE_URL, type MotulBrand, type MotulCatalogOption } from "@/lib/oil-lookup";
 
@@ -67,7 +69,7 @@ function MotulOptions({ onSelect }: { onSelect: (vehicle: MotulVehicleSelection)
       </select></label>
     </div>
     {loading && <p role="status">Carregando opções da Motul…</p>}
-    {error && <div role="status"><p>{error}</p>
+    {error && <div role="status"><p><LocalizedError message={error} /></p>
       <button type="button" className="ghost-button" onClick={() => setAttempt(value => value + 1)}>Tentar novamente</button>
     </div>}
     {noOptions && <p role="status">Nenhuma opção encontrada. <a href={MOTUL_GUIDE_URL} target="_blank" rel="noreferrer">Abrir o Guia Motul</a></p>}

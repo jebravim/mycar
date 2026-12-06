@@ -1,6 +1,8 @@
 
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { reportCategories } from "@/lib/moderation-reports";
 
@@ -58,7 +60,7 @@ export function CommunityModerationStatus({ active }: { active: boolean }) {
       <p>{alert.reason}</p>
       <button type="button" className="ghost-button" onClick={() => markSeen(alert.id)}>Marcar como lido</button>
     </div>)}
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
   </section>;
 }
 
@@ -104,7 +106,7 @@ export function ReportContent({ type, id }: { type: "post" | "comment"; id: stri
           </select>
         </label>
         <label>Motivo<textarea name="reason" rows={3} minLength={3} maxLength={300} required /></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
         <div className="management-actions">
           <button type="button" className="ghost-button" disabled={busy} onClick={() => dialog.current?.close()}>Cancelar</button>
           <button className="primary-button" disabled={busy}>{busy ? "Enviando…" : "Enviar denúncia"}</button>

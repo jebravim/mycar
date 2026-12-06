@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   initialReportFilters, parseReportFilters, reportCategories, reportContentLabels, reportSortLabels, reportStatusLabels,
@@ -142,7 +144,7 @@ export default function ReportQueue({ active, revision, onLocked, onAccount, onA
         </div>
       </form>
     </details>
-    {error && <div className="form-error" role="alert">{error}
+    {error && <div className="form-error" role="alert"><LocalizedError message={error} />
       {page === null && <button type="button" className="ghost-button" onClick={() => setReload(value => value + 1)}>Tentar novamente</button>}
     </div>}
     {page === null && !error && <p role="status">Carregando denúncias…</p>}

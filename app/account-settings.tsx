@@ -3,8 +3,11 @@
 
 import { useState } from "react";
 import { authClient } from "@/lib/auth/client";
+import { appErrorText } from "@/lib/app-errors";
+import { useErrorLanguage } from "./use-error-language";
 
 export function AccountSettings({ verified, staff }: { verified: boolean; staff: boolean }) {
+  const language = useErrorLanguage();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -16,7 +19,7 @@ export function AccountSettings({ verified, staff }: { verified: boolean; staff:
       if (result.error) throw result.error;
       setMessage("Sessões encerradas nos outros aparelhos.");
     } catch {
-      setMessage("Não foi possível encerrar as sessões. Tente novamente.");
+      setMessage(appErrorText("Não foi possível encerrar as sessões. Tente novamente.", language));
     } finally {
       setBusy(false);
     }

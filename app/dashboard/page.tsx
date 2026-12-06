@@ -2,6 +2,9 @@
 
 import { ChangeEvent, type CSSProperties, FormEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import { AccountSettings } from "@/app/account-settings";
+import { LocalizedError } from "@/app/localized-error";
+import { useErrorLanguage } from "@/app/use-error-language";
+import { appErrorText } from "@/lib/app-errors";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
 import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completion";
@@ -115,6 +118,7 @@ function focusDashboardDestination(id: string) {
 }
 
 export default function DashboardPage() {
+  const errorLanguage = useErrorLanguage();
   const [data,setData] = useState<DashboardData>(emptyData);
   const [view,setView] = useState<DashboardView>(defaultView);
   const pendingDestination = useRef("");
@@ -163,7 +167,7 @@ export default function DashboardPage() {
       setData({ ...next, vehicle });
       setSavedOilKey(oilLookupKey(vehicle));
     }
-    catch (error) { notify(error instanceof Error ? error.message : "Falha ao carregar"); }
+    catch (error) { notifyError(error instanceof Error ? error.message : "Falha ao carregar"); }
     finally { setLoading(false); }
   }
   useEffect(()=>{ reload(); },[]);
@@ -220,6 +224,7 @@ export default function DashboardPage() {
   }
 
   function notify(message:string) { setToast(message); window.setTimeout(()=>setToast(""),2600); }
+  function notifyError(message: string) { notify(appErrorText(message, errorLanguage)); }
 
   async function signOut() {
     if (signingOut) return;
@@ -231,7 +236,7 @@ export default function DashboardPage() {
       window.location.replace("/");
     } catch {
       setSigningOut(false);
-      notify("Não foi possível sair da conta. Tente novamente.");
+      notifyError("Não foi possível sair da conta. Tente novamente.");
     }
   }
 
@@ -345,7 +350,7 @@ export default function DashboardPage() {
       setData(current => ({ ...current, vehicle: { ...current.vehicle, notificationDaysBefore: days } }));
       notify("Preferência salva");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Não foi possível salvar a preferência.");
+      notifyError(error instanceof Error ? error.message : "Não foi possível salvar a preferência.");
     } finally {
       setSavingReminderSettings(false);
     }
@@ -362,7 +367,7 @@ export default function DashboardPage() {
       notify("Dados do carro salvos");
       if (currentOilKey !== savedOilKey) focusDashboardDestination("recomendacao-oleo");
     }
-    catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
+    catch(error){ notifyError(error instanceof Error ? error.message : "Falha ao salvar"); }
     finally { setSavingVehicle(false); }
   }
   function openMaintenanceForm(item: Maintenance | null = null) {
@@ -389,7 +394,7 @@ export default function DashboardPage() {
     event.preventDefault();
     if (savingMaintenance) return;
     const cost = maintenanceForm.cost.trim() ? parsePartPrice(maintenanceForm.cost, { allowZero: true }) : 0;
-    if (cost === null) { notify("Informe um custo válido em reais."); return; }
+    if (cost === null) { notifyError("Informe um custo válido em reais."); return; }
     setSavingMaintenance(true);
     try {
       await api("/api/maintenance", { method: editingMaintenance ? "PATCH" : "POST", body: JSON.stringify({
@@ -398,7 +403,7 @@ export default function DashboardPage() {
       setModal(null);
       await reload();
       notify(editingMaintenance ? "Manutenção atualizada" : "Manutenção planejada");
-    } catch(error){ notify(error instanceof Error ? error.message : "Falha ao salvar"); }
+    } catch(error){ notifyError(error instanceof Error ? error.message : "Falha ao salvar"); }
     finally { setSavingMaintenance(false); }
   }
   async function toggleMaintenance(item:Maintenance) {
@@ -418,7 +423,7 @@ export default function DashboardPage() {
       await reload();
       notify("Serviço reaberto");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Não foi possível reabrir o serviço.");
+      notifyError(error instanceof Error ? error.message : "Não foi possível reabrir o serviço.");
     }
   }
 
@@ -427,7 +432,7 @@ export default function DashboardPage() {
     if (!completion || savingCompletion) return;
     const paidCost = /^0+(?:[.,]0{1,2})?$/.test(completion.paidCost.trim()) ? 0 : parsePartPrice(completion.paidCost);
     if (paidCost === null || !completion.completedMileage.trim()) {
-      notify("Informe o valor pago e a quilometragem.");
+      notifyError("Informe o valor pago e a quilometragem.");
       return;
     }
     setSavingCompletion(true);
@@ -441,7 +446,7 @@ export default function DashboardPage() {
       await reload();
       notify(completion.isOilChange ? "Troca de óleo registrada" : "Serviço concluído");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Não foi possível concluir o serviço.");
+      notifyError(error instanceof Error ? error.message : "Não foi possível concluir o serviço.");
     } finally {
       setSavingCompletion(false);
     }
@@ -551,7 +556,7 @@ export default function DashboardPage() {
       setData(current => ({ ...current, parts: current.parts.map(part => part.id === item.id ? { ...part, owned } : part) }));
       notify(owned ? "Peça marcada como já tenho" : "Peça movida para Quero comprar");
     } catch (error) {
-      notify(error instanceof Error ? error.message : "Não foi possível atualizar a peça.");
+      notifyError(error instanceof Error ? error.message : "Não foi possível atualizar a peça.");
     } finally {
       setPartBusy(null);
     }
@@ -642,7 +647,7 @@ export default function DashboardPage() {
       setVehiclePhoto(cutout);
       setPhotoStatus("Fundo recortado. Escolha a cor e salve o veículo.");
     } catch {
-      if (job === photoJob.current) setPhotoStatus("Não consegui recortar esta foto. O original foi mantido. Tente uma imagem mais iluminada.");
+      if (job === photoJob.current) setPhotoStatus(appErrorText("Não consegui recortar esta foto. O original foi mantido. Tente uma imagem mais iluminada.", errorLanguage));
     }
   }
 
@@ -661,7 +666,7 @@ export default function DashboardPage() {
       if (isCutoutPhoto(photo)) setPhotoStatus("Foto pronta. Salve o veículo para aplicar o efeito.");
       else await applyPhotoCutout(photo, job);
     } catch (error) {
-      if (job === photoJob.current) setPhotoStatus(error instanceof Error ? error.message : "Não consegui abrir a foto.");
+      if (job === photoJob.current) setPhotoStatus(appErrorText(error instanceof Error ? error.message : "Não consegui abrir a foto.", errorLanguage));
     } finally {
       if (job === photoJob.current) setPhotoBusy(false);
     }
@@ -898,7 +903,7 @@ export default function DashboardPage() {
                     </div>
                   </form>
                 )}
-                {priceError?.id === item.id && <p className="lookup-status part-price-error" role="status">{priceError.message}</p>}
+                {priceError?.id === item.id && <p className="lookup-status part-price-error" role="status"><LocalizedError message={priceError.message} /></p>}
               </article>
             )) : <Empty icon="◇" title={partsFilter === "owned" ? "Nenhuma peça marcada como Já tenho"
               : partsFilter === "wanted" ? "Nenhuma peça a comprar" : "Sua lista está vazia"}
@@ -1078,7 +1083,7 @@ export default function DashboardPage() {
               }));
               setPriceStatus(null);
             }}/></label>
-          {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.message}</p>}
+          {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.kind === "error" ? <LocalizedError message={priceStatus.message} /> : priceStatus.message}</p>}
           <fieldset className="part-photo-field">
             <legend>Foto da peça (opcional)</legend>
             {partPhotoPreview && <figure className="part-photo-preview">
@@ -1095,7 +1100,7 @@ export default function DashboardPage() {
                 {partForm.image ? "Usar foto da loja" : "Remover minha foto"}
               </button>}
             </div>
-            {partPhotoError && <p className="photo-status" role="alert">{partPhotoError}</p>}
+            {partPhotoError && <p className="photo-status" role="alert"><LocalizedError message={partPhotoError} /></p>}
           </fieldset>
           <label>Observação<textarea rows={3} maxLength={500} value={partForm.notes} onChange={event => setPartForm(current => ({ ...current, notes: event.target.value }))}/></label>
           {/^https?:\/\//i.test(partForm.url.trim()) && <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking"}

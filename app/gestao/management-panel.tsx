@@ -1,6 +1,8 @@
 
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { startAuthentication, startRegistration, browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import PrivacyQueue from "./privacy-queue";
@@ -156,7 +158,7 @@ export default function ManagementPanel({ displayName, owner, registered, initia
       <div><h1>Gestão do MyCar</h1><p>{displayName} · {owner ? "Dono" : "Moderador"}</p></div>
       <a className="ghost-button" href="/dashboard?view=garagem">Voltar à Garagem</a>
     </header>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
     {status && <p role="status">{status}</p>}
     {!unlocked ? <form className="panel management-unlock" onSubmit={passkey}>
       <h2>{hasKey ? "Confirme sua chave de acesso" : "Cadastre sua chave de acesso"}</h2>
@@ -232,7 +234,7 @@ export default function ManagementPanel({ displayName, owner, registered, initia
         {target.action === "ban" && <p>A conta perderá o acesso ao MyCar e as sessões atuais serão encerradas no app.</p>}
         {target.action === "suspend" && <label>Duração da suspensão em dias<input name="days" type="number" min={1} max={90} defaultValue={7} required /></label>}
         <label>Motivo<textarea name="reason" rows={3} minLength={3} maxLength={300} required /></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
         <div className="management-actions">
           <button type="button" className="ghost-button" onClick={() => actionDialog.current?.close()} disabled={busy}>Cancelar</button>
           <button className="primary-button" disabled={busy}>{busy ? "Salvando…" : "Confirmar ação"}</button>

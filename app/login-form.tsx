@@ -3,6 +3,8 @@
 
 import { FormEvent, useState } from "react";
 import { authClient } from "@/lib/auth/client";
+import { authFailureKey, authFeedbackText, type AuthFeedback } from "@/lib/auth-feedback";
+import { useErrorLanguage } from "./use-error-language";
 import { LegalAgreement, type AgreementDocuments } from "@/app/legal-agreement";
 import { legalAcceptanceFields, validLegalAcceptance, type LegalVersions } from "@/lib/privacy";
 
@@ -23,16 +25,6 @@ const submitText: Record<Mode, string> = {
   reset: "Salvar nova senha",
 };
 
-function authError(code: string | undefined, status: number | undefined, mode: Mode) {
-  if (status === 429) return "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.";
-  if (code === "LEGAL_ACCEPTANCE_REQUIRED") return "Leia os documentos e confirme os campos para criar a conta.";
-  if (code === "INAPPROPRIATE_LANGUAGE") return "Escolha um nome sem linguagem ofensiva.";
-  if (mode === "verify") return "O código está incorreto ou expirou. Você pode pedir outro código.";
-  if (mode === "reset") return code === "INVALID_TOKEN" ? "O link expirou. Solicite outro link para trocar sua senha." : "Use uma senha de 8 a 128 caracteres.";
-  if (mode === "signin") return "Confira o e-mail e a senha e tente novamente.";
-  return "Não foi possível concluir. Tente novamente em alguns instantes.";
-}
-
 export default function LoginForm({ destination, verificationEmail, resetToken, invalidReset, access, documents, versions }: {
   destination: string; verificationEmail: string; resetToken: string; invalidReset: boolean;
   documents: AgreementDocuments; versions: LegalVersions;
@@ -45,16 +37,17 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [code, setCode] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState(invalidReset ? "O link expirou. Solicite um novo link de recuperação." : "");
+  const [message, setMessage] = useState<AuthFeedback | null>(null);
+  const [error, setError] = useState<AuthFeedback | null>(invalidReset ? "resetLinkExpired" : null);
+  const language = useErrorLanguage();
   const [loading, setLoading] = useState(false);
   const blocked = access === "banned" || access === "expired";
   const showAuthTabs = mode === "signin" || mode === "signup";
 
   function switchMode(next: Mode) {
     setMode(next);
-    setError("");
-    setMessage("");
+    setError(null);
+    setMessage(null);
     setPassword("");
     setPasswordVisible(false);
     setCode("");
@@ -62,21 +55,33 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
   }
 
   async function sendCode(address: string) {
-    const result = await authClient.sendVerificationEmail({ email: address, callbackURL: window.location.origin + "/" });
-    if (result.error) throw new Error(result.error.status === 429
-      ? "Muitas tentativas. Aguarde antes de solicitar outro código."
-      : "Não foi possível enviar o código agora. Tente novamente em alguns instantes.");
-    setMessage("Se o e-mail puder ser confirmado, o código chegará em alguns instantes.");
+    const result = await authClient.emailOtp.sendVerificationOtp({ email: address, type: "email-verification" });
+    if (result.error) throw result.error;
+    setMessage("codeSent");
+  }
+
+  async function showEmailConfirmation(address: string, sendAutomatically: boolean) {
+    switchMode("verify");
+    if (!sendAutomatically) {
+      setMessage("codeSent");
+      return;
+    }
+    setMessage("emailUnverified");
+    try {
+      await sendCode(address);
+    } catch (failure) {
+      setError(authFailureKey(failure, "resend"));
+    }
   }
 
   async function resend() {
-    setError("");
-    setMessage("");
+    setError(null);
+    setMessage(null);
     setLoading(true);
     try {
       await sendCode(email.trim().toLowerCase());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível enviar o código.");
+      setError(authFailureKey(err, "resend"));
     } finally {
       setLoading(false);
     }
@@ -90,7 +95,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
       window.location.replace("/");
     } catch {
       setLoading(false);
-      setError("Não foi possível sair agora. Tente novamente.");
+      setError("signOutFailed");
     }
   }
 
@@ -98,38 +103,38 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     event.preventDefault();
     const acceptance = legalAcceptanceFields(new FormData(event.currentTarget), versions);
     if (mode === "signup" && !validLegalAcceptance(acceptance, versions)) {
-      setError("Leia os dois documentos e confirme os campos para criar a conta.");
+      setError("legalAcceptance");
       return;
     }
-    setError("");
-    setMessage("");
+    setError(null);
+    setMessage(null);
     setLoading(true);
     const address = email.trim().toLowerCase();
     try {
       if (mode === "forgot") {
         const { error: failure } = await authClient.requestPasswordReset({ email: address, redirectTo: window.location.origin + "/" });
-        if (failure && failure.status !== 404) throw new Error(authError(failure.code, failure.status, mode));
-        setMessage("Se houver uma conta com esse e-mail, você receberá um link para redefinir a senha.");
+        if (failure && failure.status !== 404) throw failure;
+        setMessage("resetSent");
         return;
       }
       if (mode === "reset") {
         const { error: failure } = await authClient.resetPassword({ newPassword: password, token: resetToken });
-        if (failure) throw new Error(authError(failure.code, failure.status, mode));
-        await authClient.signOut();
+        if (failure) throw failure;
+        await authClient.signOut().catch(() => undefined);
         switchMode("signin");
-        setMessage("Senha atualizada. Entre com a nova senha.");
+        setMessage("passwordUpdated");
         return;
       }
       if (mode === "verify") {
         const { error: failure } = await authClient.emailOtp.verifyEmail({ email: address, otp: code.trim() });
-        if (failure) throw new Error(authError(failure.code, failure.status, mode));
+        if (failure) throw failure;
         const { data } = await authClient.getSession();
         if (data?.session) {
           window.location.replace(destination);
           return;
         }
         switchMode("signin");
-        setMessage("E-mail confirmado. Entre na sua conta para continuar.");
+        setMessage("emailVerified");
         return;
       }
       const { data, error: failure } = mode === "signin"
@@ -143,16 +148,19 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
             "X-MyCar-Notice-Read": acceptance.noticeRead ? "yes" : "",
           },
         });
-      if (failure?.code === "EMAIL_NOT_VERIFIED" || (mode === "signup" && data?.user && !data.user.emailVerified)) {
-        switchMode("verify");
-        if (mode === "signin") await sendCode(address);
-        else setMessage("Confira sua caixa de entrada ou solicite um código abaixo.");
+      if (failure) throw failure;
+      if (data?.user && !data.user.emailVerified) {
+        await showEmailConfirmation(address, mode === "signin");
         return;
       }
-      if (failure) throw new Error(authError(failure.code, failure.status, mode));
       window.location.replace(destination);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Não foi possível continuar. Tente novamente.");
+      const issue = authFailureKey(err, mode);
+      if (mode === "signin" && issue === "emailUnverified") {
+        await showEmailConfirmation(address, true);
+      } else {
+        setError(issue);
+      }
     } finally {
       setLoading(false);
     }
@@ -176,8 +184,8 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
           <h2>{blocked ? (access === "banned" ? "Conta bloqueada" : "Sessão encerrada") : titles[mode]}</h2>
           {blocked ? (
             <div className="auth-form">
-              <p>{access === "banned" ? "Seu acesso ao MyCar foi bloqueado pela gestão." : "Entre novamente para continuar."}</p>
-              {error && <p className="form-error" role="alert">{error}</p>}
+              <p lang={language}>{authFeedbackText(access === "banned" ? "accountBlocked" : "sessionEnded", language)}</p>
+              {error && <p className="form-error" role="alert" lang={language}>{authFeedbackText(error, language)}</p>}
               <button className="primary-button large" disabled={loading} onClick={leave}>Voltar para a tela de login</button>
             </div>
           ) : (
@@ -207,8 +215,8 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
                   <input type="checkbox" name="rememberMe" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} />
                   Manter-me conectado neste dispositivo
                 </label>}
-                {error && <p className="form-error" role="alert">{error}</p>}
-                {message && <p className="login-subtitle" role="status">{message}</p>}
+                {error && <p className="form-error" role="alert" lang={language}>{authFeedbackText(error, language)}</p>}
+                {message && <p className="login-subtitle" role="status" lang={language}>{authFeedbackText(message, language)}</p>}
                 <button className="primary-button large" disabled={loading}>{loading ? "Aguarde..." : submitText[mode]}</button>
                 {mode === "signin" && <button type="button" className="secondary-button" disabled={loading} onClick={() => switchMode("forgot")}>Esqueci minha senha</button>}
                 {mode === "verify" && <button type="button" className="secondary-button" disabled={loading} onClick={resend}>Enviar novo código</button>}

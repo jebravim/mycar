@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { privacyRequestKinds, privacyRequestStatuses, type PrivacyRequest } from "@/lib/privacy";
 
@@ -73,7 +75,7 @@ export default function PrivacyQueue() {
       <button type="button" className="ghost-button" aria-pressed={closed} onClick={() => showClosed(true)}>Respondidos</button>
       <button type="button" className="ghost-button" onClick={() => { setError(""); setRevision(value => value + 1); }}>Atualizar</button>
     </div>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
     {notice && <p role="status">{notice}</p>}
     {requests === null && !error && <p role="status">Carregando…</p>}
     {requests?.length === 0 && <p>Nenhum pedido {closed ? "respondido" : "em aberto"}.</p>}

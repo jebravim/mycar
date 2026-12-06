@@ -2,6 +2,8 @@
 
 import { useState, type ChangeEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
+import { appErrorText } from "@/lib/app-errors";
+import { useErrorLanguage } from "./use-error-language";
 import { maxReceiptBytes, type ServicePart, type ServiceReceipt } from "@/lib/maintenance-details";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -34,6 +36,7 @@ export function ServicePartPicker({ parts, selected, onSelect, completing = fals
 export function ServiceReceipts({ serviceId, receipts, onAdded, onRemoved }: {
   serviceId: string; receipts: ServiceReceipt[]; onAdded: (receipt: ServiceReceipt) => void; onRemoved: (id: string) => void;
 }) {
+  const language = useErrorLanguage();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -42,7 +45,7 @@ export function ServiceReceipts({ serviceId, receipts, onAdded, onRemoved }: {
     event.target.value = "";
     if (!file || busy) return;
     const convertPhoto = file.type.startsWith("image/") && (file.size > maxReceiptBytes || !receiptImageTypes.has(file.type));
-    if (!convertPhoto && file.size > maxReceiptBytes) { setMessage("Escolha um PDF de até 2,5 MB."); return; }
+    if (!convertPhoto && file.size > maxReceiptBytes) { setMessage(appErrorText("Escolha um PDF de até 2,5 MB.", language)); return; }
     setBusy(true);
     setMessage("");
     const data = new FormData();
@@ -61,7 +64,7 @@ export function ServiceReceipts({ serviceId, receipts, onAdded, onRemoved }: {
       onAdded(result);
       setMessage("Comprovante anexado.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível anexar o comprovante.");
+      setMessage(appErrorText(error instanceof Error ? error.message : "Não foi possível anexar o comprovante.", language));
     } finally {
       setBusy(false);
     }
@@ -77,7 +80,7 @@ export function ServiceReceipts({ serviceId, receipts, onAdded, onRemoved }: {
       onRemoved(id);
       setMessage("Comprovante removido.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Não foi possível remover o comprovante.");
+      setMessage(appErrorText(error instanceof Error ? error.message : "Não foi possível remover o comprovante.", language));
     } finally {
       setBusy(false);
     }

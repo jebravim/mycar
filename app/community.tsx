@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { CommunityModerationStatus, ReportContent } from "@/app/community-moderation";
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
@@ -235,7 +237,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       setDiscussionPost(null);
       setDiscussion(target);
     }}/>
-    {pageSettings && (pageError ? <p className="panel community-error" role="status">{pageError}{" "}
+    {pageSettings && (pageError ? <p className="panel community-error" role="status"><LocalizedError message={pageError} />{" "}
       <button type="button" className="ghost-button" onClick={() => { setPageError(""); setPageRetry(value => value + 1); }}>Tentar novamente</button>
     </p> : myPage === undefined ? <p role="status">Carregando sua página…</p> : <CommunityPageForm page={myPage} onSaved={updated => {
       setMyPage(updated);
@@ -250,7 +252,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         <h2 id="community-discussion" ref={discussionHeading} tabIndex={-1}>Conversa</h2>
         <button type="button" className="ghost-button" onClick={() => setDiscussion(null)}>Voltar ao feed</button>
       </div>
-      {discussionError ? <p className="panel community-error" role="status">{discussionError}</p>
+      {discussionError ? <p className="panel community-error" role="status"><LocalizedError message={discussionError} /></p>
         : !discussionPost ? <p role="status">Carregando conversa…</p>
         : <CommunityCard key={discussionPost.id + (discussion.commentId ?? "")} post={discussionPost} openComments
             focusedComment={discussion.commentId} followBusy={followBusy || moreBusy}
@@ -283,7 +285,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         onUnfollow={id => changeFollow(id)}/>}
     </div>}
     {loading && <p className="panel community-empty" role="status">Carregando a comunidade…</p>}
-    {error && <p className="panel community-error" role="status">{error}{" "}
+    {error && <p className="panel community-error" role="status"><LocalizedError message={error} />{" "}
       <button type="button" className="ghost-button" onClick={() => page.next ? showMore() : setRevision(value => value + 1)}>Tentar novamente</button>
     </p>}
     {!loading && !error && page.items.length === 0 && <div className="panel community-empty">
@@ -360,7 +362,7 @@ function CommunityInbox({ active, openedId, onOpen }: {
   return <details className="panel community-inbox" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Avisos de respostas{Boolean(inbox?.unread) && <span> ({inbox?.unread})</span>}</summary>
     {open && <>
-      {error && <p className="community-error" role="status">{error}{" "}
+      {error && <p className="community-error" role="status"><LocalizedError message={error} />{" "}
         <button type="button" className="ghost-button" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button>
       </p>}
       {!inbox && !error && <p role="status">Carregando avisos…</p>}
@@ -409,7 +411,7 @@ function CommunityPageForm({ page, onSaved }: {
   return <form className="panel community-composer community-page-form" onSubmit={save}>
     <h2>{page ? "Editar minha página" : "Criar uma página"}</h2>
     <label>Nome da página<input required maxLength={60} value={name} onChange={event => setName(event.target.value)}/></label>
-    {error && <p role="status" className="community-error">{error}</p>}
+    {error && <p role="status" className="community-error"><LocalizedError message={error} /></p>}
     <button type="submit" className="primary-button" disabled={busy || !name.trim()}>
       {busy ? "Salvando…" : page ? "Salvar nome" : "Criar página"}
     </button>
@@ -442,7 +444,7 @@ function CommunityFollowingList({ revision, busy, onUnfollow }: {
   }
 
   return <section className="panel community-follow-list" aria-label="Pessoas e páginas seguidas">
-    {error && <p className="community-error" role="status">{error}{" "}
+    {error && <p className="community-error" role="status"><LocalizedError message={error} />{" "}
       <button type="button" className="ghost-button" onClick={() => { setError(""); setRetry(value => value + 1); }}>Tentar novamente</button>
     </p>}
     {!items && !error && <p role="status">Carregando lista…</p>}
@@ -550,7 +552,7 @@ function CommunityComposer({ vehicle, parts, authorPage, question, onPublished }
       <img src={photo} alt="Prévia da foto que será publicada"/>
       <button type="button" className="ghost-button" onClick={() => setPhoto("")} disabled={publishing || loadingPhoto}>Remover foto</button>
     </div>}
-    {error && <p className="community-error" role="status">{error}</p>}
+    {error && <p className="community-error" role="status"><LocalizedError message={error} /></p>}
     <div className="community-composer-actions">
       <label className="ghost-button file-button">
         {loadingPhoto ? "Preparando foto…" : photo ? "Trocar foto" : "Adicionar foto"}
@@ -670,7 +672,7 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
       {post.own && <button type="button" className="community-delete" disabled={busy} onClick={remove}>Excluir</button>}
       {!post.own && <ReportContent type="post" id={post.id} />}
     </div>
-    {error && <p className="community-error" role="status">{error}</p>}
+    {error && <p className="community-error" role="status"><LocalizedError message={error} /></p>}
     {showComments && <CommunityComments postId={post.id} focusedComment={focusedComment} mayHighlight={post.own && post.topic === "duvidas"}
       onHighlight={acceptedCommentId => onUpdate({ acceptedCommentId })}
       onCount={change => setCount(value => Math.max(0, value + change))}/>}
@@ -799,7 +801,7 @@ function CommunityComments({ postId, focusedComment, mayHighlight, onCount, onHi
       <button className="dark-button" type="submit" disabled={busy || loading || !body.trim()}>Comentar</button>
     </form>
     {loading && <p role="status">Carregando comentários…</p>}
-    {error && <p className="community-error" role="status">{error}{" "}
+    {error && <p className="community-error" role="status"><LocalizedError message={error} />{" "}
       <button type="button" className="ghost-button" disabled={busy} onClick={() => setReload(value => value + 1)}>Recarregar comentários</button>
     </p>}
     {!loading && !error && page.items.length === 0 && <p>Nenhum comentário ainda.</p>}

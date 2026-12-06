@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { appErrorText } from "@/lib/app-errors";
+import { useErrorLanguage } from "./use-error-language";
 
 function applicationServerKey(value: string) {
   const encoded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
@@ -31,6 +33,7 @@ export async function removeDevicePush() {
 }
 
 export function PushControls({ kind = "maintenance" }: { kind?: "maintenance" | "community" }) {
+  const language = useErrorLanguage();
   const [setup, setSetup] = useState<{ registration: ServiceWorkerRegistration; key: Uint8Array<ArrayBuffer> } | null>(null);
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,11 +45,11 @@ export function PushControls({ kind = "maintenance" }: { kind?: "maintenance" | 
     const standalone = matchMedia("(display-mode: standalone)").matches
       || (navigator as Navigator & { standalone?: boolean }).standalone === true;
     if (ios && !standalone) {
-      setMessage("No iPhone ou iPad, adicione o MyCar à Tela de Início e abra pelo ícone para ativar os avisos.");
+      setMessage(appErrorText("No iPhone ou iPad, adicione o MyCar à Tela de Início e abra pelo ícone para ativar os avisos.", language));
       return;
     }
     if (!("PushManager" in window) || !("Notification" in window) || !("serviceWorker" in navigator)) {
-      setMessage("Este navegador não oferece avisos com o app fechado.");
+      setMessage(appErrorText("Este navegador não oferece avisos com o app fechado.", language));
       return;
     }
     let cancelled = false;
@@ -59,9 +62,9 @@ export function PushControls({ kind = "maintenance" }: { kind?: "maintenance" | 
         setSetup({ registration, key: applicationServerKey(data.publicKey) });
         setActive(active);
       })
-      .catch(error => { if (!cancelled) setMessage(error instanceof Error ? error.message : "Avisos indisponíveis."); });
+      .catch(error => { if (!cancelled) setMessage(appErrorText(error instanceof Error ? error.message : "Avisos indisponíveis.", language)); });
     return () => { cancelled = true; };
-  }, [kind]);
+  }, [kind, language]);
 
   async function toggle() {
     if (!setup || busy) return;
@@ -82,9 +85,9 @@ export function PushControls({ kind = "maintenance" }: { kind?: "maintenance" | 
         setMessage("Avisos ativados neste dispositivo.");
       }
     } catch (error) {
-      setMessage(Notification.permission === "denied"
+      setMessage(appErrorText(Notification.permission === "denied"
         ? "Permita notificações nas configurações do navegador e tente novamente."
-        : error instanceof Error ? error.message : "Não foi possível atualizar os avisos.");
+        : error instanceof Error ? error.message : "Não foi possível atualizar os avisos.", language));
     } finally {
       setBusy(false);
     }

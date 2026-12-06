@@ -1,5 +1,7 @@
 "use client";
 
+import { LocalizedError } from "@/app/localized-error";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { privacyRequestKinds, privacyRequestStatuses, type PrivacyRequest } from "@/lib/privacy";
 
@@ -67,7 +69,7 @@ export default function PrivacyRequests() {
         </label>
         <p id="privacy-detail">Você pode dizer quais dados quer corrigir ou excluir. Evite incluir senhas e documentos completos.</p>
         <button className="primary-button" disabled={busy}>{busy ? "Enviando…" : "Enviar pedido"}</button>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert"><LocalizedError message={error} /></p>}
         {notice && <p role="status">{notice}</p>}
       </form>
     </section>
