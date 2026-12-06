@@ -2,6 +2,8 @@
 import { auth } from "@/lib/auth/server";
 import { insultMessage } from "@/lib/content-language";
 import { limitAuthRequest, normalizedEmail } from "@/lib/auth-limits";
+import { validLegalAcceptance } from "@/lib/privacy";
+import { privacyController, signupReceiptCookie } from "@/lib/privacy-server";
 
 const handlers = auth.handler();
 export const { GET, PUT, DELETE, PATCH } = handlers;
@@ -22,5 +24,20 @@ export async function POST(...args: Parameters<typeof handlers.POST>) {
     const message = insultMessage({ "seu nome": name });
     if (message) return Response.json({ code: "INAPPROPRIATE_LANGUAGE", message }, { status: 422 });
   }
-  return handlers.POST(...args);
+  if (action !== "sign-up/email" || !await privacyController()) return handlers.POST(...args);
+
+  if (!email || !validLegalAcceptance({
+    terms: request.headers.get("x-mycar-terms"),
+    notice: request.headers.get("x-mycar-notice"),
+    adult: request.headers.get("x-mycar-adult") === "yes",
+  })) {
+    return Response.json({ code: "LEGAL_ACCEPTANCE_REQUIRED", message: "Leia os documentos e confirme os dois campos para criar a conta." }, { status: 422 });
+  }
+
+  const acceptedAt = Date.now();
+  const response = await handlers.POST(...args);
+  if (!response.ok) return response;
+  const headers = new Headers(response.headers);
+  headers.append("Set-Cookie", signupReceiptCookie(email, acceptedAt));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }

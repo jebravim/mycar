@@ -9,6 +9,7 @@ import ManagementPanel from "./management-panel";
 export default async function ManagementPage() {
   await connection();
   const account = await accountSession();
+  if (account.status === "legal-required") redirect("/aceite?destino=%2Fgestao");
   if (account.status !== "active") redirect("/?view=gestao");
   if (!account.staffRole) notFound();
   if (!account.verified) redirect("/?view=confirmar-email");

@@ -27,6 +27,7 @@ export function AccountSettings({ verified, staff }: { verified: boolean; staff:
     <button type="button" className="ghost-button" disabled={busy} onClick={revokeOtherSessions}>
       {busy ? "Encerrando sessões…" : "Encerrar sessões em outros aparelhos"}
     </button>
+    <a className="ghost-button" href="/privacidade/pedidos">Meus dados e privacidade</a>
     {staff && <a className="ghost-button" href="/gestao">Gestão do MyCar</a>}
     {message && <p role="status">{message}</p>}
   </div>;

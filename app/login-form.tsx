@@ -3,6 +3,7 @@
 
 import { FormEvent, useState } from "react";
 import { authClient } from "@/lib/auth/client";
+import { noticeVersion, termsVersion } from "@/lib/privacy";
 
 type Mode = "signin" | "signup" | "verify" | "forgot" | "reset";
 
@@ -23,6 +24,7 @@ const submitText: Record<Mode, string> = {
 
 function authError(code: string | undefined, status: number | undefined, mode: Mode) {
   if (status === 429) return "Muitas tentativas. Aguarde alguns minutos antes de tentar novamente.";
+  if (code === "LEGAL_ACCEPTANCE_REQUIRED") return "Leia os documentos e confirme os campos para criar a conta.";
   if (code === "INAPPROPRIATE_LANGUAGE") return "Escolha um nome sem linguagem ofensiva.";
   if (mode === "verify") return "O código está incorreto ou expirou. Você pode pedir outro código.";
   if (mode === "reset") return code === "INVALID_TOKEN" ? "O link expirou. Solicite outro link para trocar sua senha." : "Use uma senha de 8 a 128 caracteres.";
@@ -30,8 +32,8 @@ function authError(code: string | undefined, status: number | undefined, mode: M
   return "Não foi possível concluir. Tente novamente em alguns instantes.";
 }
 
-export default function LoginForm({ destination, verificationEmail, resetToken, invalidReset, access }: {
-  destination: string; verificationEmail: string; resetToken: string; invalidReset: boolean;
+export default function LoginForm({ destination, verificationEmail, resetToken, invalidReset, access, legalEnabled }: {
+  destination: string; verificationEmail: string; resetToken: string; invalidReset: boolean; legalEnabled: boolean;
   access?: "active" | "signed-out" | "unverified" | "banned" | "expired";
 }) {
   const [mode, setMode] = useState<Mode>(resetToken ? "reset" : invalidReset ? "forgot" : verificationEmail ? "verify" : "signin");
@@ -40,6 +42,8 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [readNotice, setReadNotice] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(invalidReset ? "O link expirou. Solicite um novo link de recuperação." : "");
   const [loading, setLoading] = useState(false);
@@ -52,6 +56,8 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     setMessage("");
     setPassword("");
     setCode("");
+    setAcceptTerms(false);
+    setReadNotice(false);
     if (mode === "reset" || invalidReset) window.history.replaceState(null, "", "/");
   }
 
@@ -123,7 +129,13 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
       }
       const { data, error: failure } = mode === "signin"
         ? await authClient.signIn.email({ email: address, password, rememberMe })
-        : await authClient.signUp.email({ name: name.trim() || "Motorista", email: address, password });
+        : await authClient.signUp.email({ name: name.trim() || "Motorista", email: address, password }, {
+          headers: legalEnabled ? {
+            "X-MyCar-Terms": acceptTerms ? termsVersion : "",
+            "X-MyCar-Notice": readNotice ? noticeVersion : "",
+            "X-MyCar-Adult": acceptTerms ? "yes" : "",
+          } : undefined,
+        });
       if (failure?.code === "EMAIL_NOT_VERIFIED" || (mode === "signup" && data?.user && !data.user.emailVerified)) {
         switchMode("verify");
         if (mode === "signin") await sendCode(address);
@@ -172,6 +184,17 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
                 {mode !== "reset" && <label>E-mail<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required readOnly={mode === "verify"} /></label>}
                 {(showAuthTabs || mode === "reset") && <label>{mode === "reset" ? "Nova senha" : "Senha"}<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signin" ? undefined : 8} maxLength={128} required /></label>}
                 {mode === "verify" && <label>Código de confirmação<input value={code} onChange={e => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>}
+                {mode === "signup" && legalEnabled && <fieldset className="legal-checkboxes">
+                  <legend>Termos e privacidade</legend>
+                  <label className="remember-session">
+                    <input type="checkbox" checked={acceptTerms} onChange={event => setAcceptTerms(event.target.checked)} required />
+                    <span>Aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e declaro ter 18 anos ou mais.</span>
+                  </label>
+                  <label className="remember-session">
+                    <input type="checkbox" checked={readNotice} onChange={event => setReadNotice(event.target.checked)} required />
+                    <span>Li o <a href="/privacidade" target="_blank" rel="noopener">Aviso de Privacidade</a>.</span>
+                  </label>
+                </fieldset>}
                 {mode === "signin" && <label className="remember-session">
                   <input type="checkbox" name="rememberMe" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} />
                   Manter-me conectado neste dispositivo
@@ -188,6 +211,9 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
               </form>
             </>
           )}
+          <nav className="legal-links" aria-label="Documentos do MyCar">
+            <a href="/termos">Termos de Uso</a><a href="/privacidade">Privacidade</a>
+          </nav>
         </div>
       </section>
     </main>

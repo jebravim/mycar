@@ -5,6 +5,8 @@ import { accountSession } from "@/lib/session";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   await connection();
-  if ((await accountSession()).status !== "active") redirect("/");
+  const account = await accountSession();
+  if (account.status === "legal-required") redirect("/aceite");
+  if (account.status !== "active") redirect("/");
   return children;
 }

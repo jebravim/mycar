@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { startAuthentication, startRegistration, browserSupportsWebAuthn } from "@simplewebauthn/browser";
+import PrivacyQueue from "./privacy-queue";
 
 const labels: Record<string, string> = {
   warn: "Advertir", suspend: "Suspender na Comunidade", "lift-suspension": "Encerrar suspensão",
@@ -21,7 +22,7 @@ type Account = {
 type Audit = { id: string; actor: string; target: string; action: string; reason: string; createdAt: string; expiresAt: string | null };
 type Dashboard = { reports: Report[]; accounts: Account[]; audit: Audit[]; auditNext: string | null };
 type Target = { action: string; targetType: "account" | "post" | "comment" | "report"; id: string; name: string };
-type View = "reports" | "accounts" | "audit";
+type View = "reports" | "accounts" | "audit" | "privacy";
 
 const date = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 
@@ -167,7 +168,10 @@ export default function ManagementPanel({ displayName, owner, registered, initia
       <nav aria-label="Seções da gestão" className="management-tabs">
         <button type="button" className="ghost-button" aria-pressed={view === "reports"} onClick={() => setView("reports")}>Denúncias</button>
         <button type="button" className="ghost-button" aria-pressed={view === "accounts"} onClick={() => setView("accounts")}>Contas</button>
-        {owner && <button type="button" className="ghost-button" aria-pressed={view === "audit"} onClick={() => setView("audit")}>Histórico</button>}
+        {owner && <>
+          <button type="button" className="ghost-button" aria-pressed={view === "audit"} onClick={() => setView("audit")}>Histórico</button>
+          <button type="button" className="ghost-button" aria-pressed={view === "privacy"} onClick={() => setView("privacy")}>Privacidade</button>
+        </>}
       </nav>
       {invitation && <section className="panel management-item">
         <h2>Código de configuração</h2>
@@ -216,6 +220,7 @@ export default function ManagementPanel({ displayName, owner, registered, initia
           </article>;
         })}
       </section>}
+      {owner && view === "privacy" && <PrivacyQueue />}
       {owner && view === "audit" && dashboard && <section aria-label="Histórico de moderação" className="management-list">
         {auditBefore && <button type="button" className="ghost-button" onClick={() => setAuditBefore("")}>Voltar às ações mais recentes</button>}
         {dashboard.audit.length === 0 && <p>Nenhuma ação registrada.</p>}
