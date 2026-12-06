@@ -650,6 +650,11 @@ body{padding-top:env(safe-area-inset-top)}.install-card{position:fixed;z-index:1
 .community-report{font-size:.84rem}
 .auth-form .secondary-button{border:0;border-radius:12px;min-height:45px;background:var(--soft);color:var(--ink);font-weight:700}
 .auth-form .login-subtitle{margin:0}
+.auth-password{display:grid;gap:7px}
+.auth-password-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.auth-password-control input{min-width:0}
+.auth-password-toggle{min-width:76px;padding-inline:12px}
+.auth-password-toggle:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 @media(max-width:480px){.management-header{flex-direction:column}.management-tabs .ghost-button{flex:1;padding-inline:8px}.management-actions .ghost-button{padding-inline:12px}}
 
 /* Termos e privacidade */

@@ -42,6 +42,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
   const [name, setName] = useState("");
   const [email, setEmail] = useState(verificationEmail);
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [code, setCode] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [message, setMessage] = useState("");
@@ -55,6 +56,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     setError("");
     setMessage("");
     setPassword("");
+    setPasswordVisible(false);
     setCode("");
     if (mode === "reset" || invalidReset) window.history.replaceState(null, "", "/");
   }
@@ -187,7 +189,18 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
               <form onSubmit={submit} className="auth-form">
                 {mode === "signup" && <label>Seu nome<input value={name} onChange={e => setName(e.target.value)} autoComplete="name" maxLength={80} required /></label>}
                 {mode !== "reset" && <label>E-mail<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required readOnly={mode === "verify"} /></label>}
-                {(showAuthTabs || mode === "reset") && <label>{mode === "reset" ? "Nova senha" : "Senha"}<input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"} minLength={mode === "signin" ? undefined : 8} maxLength={128} required /></label>}
+                {(showAuthTabs || mode === "reset") && <div className="auth-password">
+                  <label htmlFor="auth-password">{mode === "reset" ? "Nova senha" : "Senha"}</label>
+                  <div className="auth-password-control">
+                    <input id="auth-password" name="password" type={passwordVisible ? "text" : "password"} value={password}
+                      onChange={event => setPassword(event.target.value)} autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                      autoCapitalize="none" spellCheck={false} minLength={mode === "signin" ? undefined : 8} maxLength={128} required />
+                    <button type="button" className="ghost-button auth-password-toggle" aria-controls="auth-password"
+                      aria-label={passwordVisible ? "Ocultar senha" : "Mostrar senha"} onClick={() => setPasswordVisible(value => !value)}>
+                      {passwordVisible ? "Ocultar" : "Mostrar"}
+                    </button>
+                  </div>
+                </div>}
                 {mode === "verify" && <label>Código de confirmação<input value={code} onChange={e => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required /></label>}
                 {mode === "signup" && <LegalAgreement documents={documents} />}
                 {mode === "signin" && <label className="remember-session">
