@@ -56,7 +56,7 @@ const partSummaryViews = [
   { id: "owned", label: "Já tenho", action: "Mostrar as peças que já tenho" },
   { id: "wanted", label: "Faltam comprar", action: "Mostrar as peças que faltam comprar" },
 ] as const;
-type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[]; account?: { verified: boolean; staff: boolean } };
+type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[]; account?: { verified: boolean } };
 type CareAlert = {
   id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
 };

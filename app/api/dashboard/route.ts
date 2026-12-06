@@ -32,7 +32,7 @@ export async function GET() {
       oilChangeKm: 10000, oilChangeMonths: 12, lastOilChangeDate: "",
       lastOilChangeMileage: null, notificationDaysBefore: 7,
     },
-    account: { verified: account.verified, staff: Boolean(account.staffRole) },
+    account: { verified: account.verified },
     maintenance: maintenance.rows,
     parts: parts.rows,
   });
