@@ -1,9 +1,10 @@
 import { dbQuery } from "@/lib/db";
-import { requireUserId } from "@/lib/session";
+import { accountSession } from "@/lib/session";
 
 export async function GET() {
-  const userId = await requireUserId();
-  if (!userId) return Response.json({ error: "Não autorizado" }, { status: 401 });
+  const account = await accountSession();
+  if (account.status !== "active") return Response.json({ error: "Não autorizado" }, { status: 401 });
+  const userId = account.id;
 
   const [vehicle, maintenance, parts] = await Promise.all([
     dbQuery(`SELECT nickname, plate, brand, model, year, mileage, photo_data AS photo,
@@ -31,6 +32,7 @@ export async function GET() {
       oilChangeKm: 10000, oilChangeMonths: 12, lastOilChangeDate: "",
       lastOilChangeMileage: null, notificationDaysBefore: 7,
     },
+    account: { verified: account.verified, staff: Boolean(account.staffRole) },
     maintenance: maintenance.rows,
     parts: parts.rows,
   });

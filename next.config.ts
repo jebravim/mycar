@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
+      {
         source: "/sw.js",
         headers: [
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },

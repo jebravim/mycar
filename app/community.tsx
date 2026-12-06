@@ -1,5 +1,7 @@
 "use client";
 
+import { CommunityModerationStatus, ReportContent } from "@/app/community-moderation";
+
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
 import { communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage,
@@ -21,6 +23,7 @@ async function communityApi<T>(path = "", options?: RequestInit): Promise<T> {
     ...options, headers: { "Content-Type": "application/json" }, cache: "no-store",
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) window.location.replace("/");
   if (!response.ok) throw new Error(data.error || "Não foi possível concluir a ação.");
   return data as T;
 }
@@ -227,6 +230,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
+    <CommunityModerationStatus active={active} />
     <CommunityInbox active={active} openedId={discussion?.commentId} onOpen={target => {
       setDiscussionPost(null);
       setDiscussion(target);
@@ -664,6 +668,7 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
       </button>
       <button type="button" aria-pressed={post.saved} disabled={busy} onClick={() => react("save")}>{post.saved ? "Salva" : "Salvar"}</button>
       {post.own && <button type="button" className="community-delete" disabled={busy} onClick={remove}>Excluir</button>}
+      {!post.own && <ReportContent type="post" id={post.id} />}
     </div>
     {error && <p className="community-error" role="status">{error}</p>}
     {showComments && <CommunityComments postId={post.id} focusedComment={focusedComment} mayHighlight={post.own && post.topic === "duvidas"}
@@ -808,6 +813,7 @@ function CommunityComments({ postId, focusedComment, mayHighlight, onCount, onHi
       </header>
       {item.id === acceptedId && <strong className="community-accepted-label">Resposta destacada</strong>}
       <p>{item.body}</p>
+      {!item.own && <ReportContent type="comment" id={item.id} />}
       {mayHighlight && <button type="button" className="ghost-button community-highlight" disabled={busy}
         onClick={() => highlight(item)}>{item.id === acceptedId ? "Remover destaque" : "Marcar como resposta útil"}</button>}
     </article>)}

@@ -33,7 +33,7 @@ export async function GET(request: Request) {
          (p.page_id IS NULL AND f.author_user_id=p.user_id) OR f.page_id=p.page_id
        )
        LEFT JOIN member_vehicle v ON TRUE
-       WHERE ($2::text IS NULL OR p.topic=$2 OR p.question_topic=$2)
+       WHERE p.hidden_at IS NULL AND ($2::text IS NULL OR p.topic=$2 OR p.question_topic=$2)
          AND (NOT $3::boolean OR EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1))
          AND (NOT $7::boolean OR f.id IS NOT NULL)
          AND ($11::uuid IS NULL OR p.id=$11)
@@ -48,13 +48,13 @@ export async function GET(request: Request) {
      SELECT p.id, page.author, p.body, p.topic, p.question_topic AS "questionTopic", p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
        CASE WHEN p.page_id IS NULL THEN 'person' ELSE 'page' END AS "authorKind",
        COALESCE(p.page_id::text, encode(sha256(convert_to(p.user_id, 'UTF8')), 'hex')) AS "authorKey",
-       page."followId", page.rank, p.accepted_comment_id AS "acceptedCommentId",
+       page."followId", page.rank, (SELECT id FROM community_comments c WHERE c.id=p.accepted_comment_id AND c.hidden_at IS NULL) AS "acceptedCommentId",
        p.recommended_part AS "recommendedPart",
        EXISTS (SELECT 1 FROM parts WHERE user_id=$1 AND source_community_post_id=p.id) AS "recommendedPartSaved",
        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
        p.user_id=$1 AS own,
        (SELECT count(*)::int FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like') AS likes,
-       (SELECT count(*)::int FROM community_comments c WHERE c.post_id=p.id) AS comments,
+       (SELECT count(*)::int FROM community_comments c WHERE c.post_id=p.id AND c.hidden_at IS NULL) AS comments,
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like' AND r.user_id=$1) AS liked,
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1) AS saved
      FROM page JOIN community_posts p ON p.id=page.id
@@ -75,6 +75,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para publicar.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const input = await request.json().catch(() => null);
   if (!isCommunityId(input?.id)) return communityError("Publicação inválida.", 400);
   const pageId = input.pageId ?? null;
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
      INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo,recommended_part,page_id,question_topic)
      SELECT $1,$2,COALESCE((SELECT name FROM selected_page),$3),$4,$5,$6,$7,$8,$9,$10::uuid,$11
      WHERE $10::uuid IS NULL OR EXISTS (SELECT 1 FROM selected_page)
-     ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id
+     ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id AND community_posts.hidden_at IS NULL
      RETURNING id`,
     [input.id, member.id, member.name, body, topic, link, vehicle, photo, part, pageId, questionTopic],
   );
@@ -127,6 +128,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para acessar a comunidade.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const input = await request.json().catch(() => null);
   if (!isCommunityId(input?.id) || !["like", "save"].includes(input?.kind) || typeof input.active !== "boolean") {
     return communityError("Ação inválida.", 400);
@@ -134,7 +136,7 @@ export async function PATCH(request: Request) {
   if (input.active) {
     await dbQuery(
       `INSERT INTO community_reactions (post_id,user_id,kind)
-       SELECT id,$2,$3 FROM community_posts WHERE id=$1
+       SELECT id,$2,$3 FROM community_posts WHERE id=$1 AND hidden_at IS NULL
        ON CONFLICT DO NOTHING`, [input.id, member.id, input.kind],
     );
   } else {
@@ -145,7 +147,7 @@ export async function PATCH(request: Request) {
        (SELECT count(*)::int FROM community_reactions WHERE post_id=p.id AND kind='like') AS likes,
        EXISTS (SELECT 1 FROM community_reactions WHERE post_id=p.id AND user_id=$2 AND kind='like') AS liked,
        EXISTS (SELECT 1 FROM community_reactions WHERE post_id=p.id AND user_id=$2 AND kind='save') AS saved
-     FROM community_posts p WHERE p.id=$1`, [input.id, member.id],
+     FROM community_posts p WHERE p.id=$1 AND p.hidden_at IS NULL`, [input.id, member.id],
   );
   return rows[0] ? communityJson(rows[0]) : communityError("Publicação indisponível.", 404);
 }

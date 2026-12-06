@@ -1,5 +1,5 @@
 import { isCommunityId, maxCommunityPhotoBytes } from "@/lib/community";
-import { auth } from "@/lib/auth/server";
+import { accountSession } from "@/lib/session";
 import { decodeJpeg } from "@/lib/uploaded-photo";
 import { visiblePublicText } from "@/lib/content-language";
 
@@ -12,11 +12,11 @@ export function visibleCommunityMessage<T extends { author: string; body: string
 }
 
 export async function communityMember() {
-  const { data: session } = await auth.getSession();
-  if (!session?.user?.id) return null;
-  const value = session.user.name?.trim() ?? "";
+  const account = await accountSession();
+  if (account.status !== "active") return null;
+  const value = account.name.trim();
   const name = value && !value.includes("@") ? visibleCommunityName(value.split(/\s+/).slice(0, 2).join(" ").slice(0, 60)) : "Motorista";
-  return { id: String(session.user.id), name };
+  return { id: account.id, name, suspendedUntil: account.suspendedUntil };
 }
 
 export function communityError(error: string, status: number) {

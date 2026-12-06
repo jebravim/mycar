@@ -1,0 +1,33 @@
+
+"use client";
+
+import { useState } from "react";
+import { authClient } from "@/lib/auth/client";
+
+export function AccountSettings({ verified, staff }: { verified: boolean; staff: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function revokeOtherSessions() {
+    setBusy(true);
+    setMessage("");
+    try {
+      const result = await authClient.revokeOtherSessions();
+      if (result.error) throw result.error;
+      setMessage("Sessões encerradas nos outros aparelhos.");
+    } catch {
+      setMessage("Não foi possível encerrar as sessões. Tente novamente.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div className="account-settings">
+    {!verified && <a className="ghost-button" href="/?view=confirmar-email">Confirmar e-mail</a>}
+    <button type="button" className="ghost-button" disabled={busy} onClick={revokeOtherSessions}>
+      {busy ? "Encerrando sessões…" : "Encerrar sessões em outros aparelhos"}
+    </button>
+    {staff && <a className="ghost-button" href="/gestao">Gestão do MyCar</a>}
+    {message && <p role="status">{message}</p>}
+  </div>;
+}

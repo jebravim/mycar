@@ -19,13 +19,14 @@ export async function GET() {
 export async function POST(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para seguir na comunidade.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const body = await request.json().catch(() => null);
   if (!isCommunityId(body?.postId)) return communityError("Publicação inválida.", 400);
   const { rows: [follow] } = await dbQuery<{ id: string }>(
     `INSERT INTO community_follows (follower_user_id, author_user_id, page_id, author_name)
      SELECT $1, CASE WHEN p.page_id IS NULL THEN p.user_id END, p.page_id, COALESCE(pg.name,p.author_name)
      FROM community_posts p LEFT JOIN community_pages pg ON pg.id=p.page_id
-     WHERE p.id=$2 AND p.user_id<>$1
+     WHERE p.id=$2 AND p.hidden_at IS NULL AND p.user_id<>$1
      ON CONFLICT (follower_user_id, author_user_id, page_id)
        DO UPDATE SET author_name=EXCLUDED.author_name
      RETURNING id`,

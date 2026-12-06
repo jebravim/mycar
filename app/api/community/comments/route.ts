@@ -20,18 +20,19 @@ export async function GET(request: Request) {
     return communityError("Publicação inválida.", 400);
   }
   const { rows: [post] } = await dbQuery<{ acceptedId: string | null }>(
-    'SELECT accepted_comment_id AS "acceptedId" FROM community_posts WHERE id=$1', [postId],
+    `SELECT (SELECT id FROM community_comments WHERE id=p.accepted_comment_id AND hidden_at IS NULL) AS "acceptedId"
+     FROM community_posts p WHERE p.id=$1 AND p.hidden_at IS NULL`, [postId],
   );
   if (!post) return communityError("Publicação indisponível.", 404);
   const pinnedIds = cursor.id ? [] : [post.acceptedId, focusedId].filter(isCommunityId);
   const [comments, pinned] = await Promise.all([
     dbQuery<CommunityComment>(
-      `SELECT ${commentColumns} FROM community_comments WHERE post_id=$1
+      `SELECT ${commentColumns} FROM community_comments WHERE post_id=$1 AND hidden_at IS NULL
          AND ($3::timestamptz IS NULL OR (created_at,id)<($3::timestamptz,$4::uuid))
        ORDER BY created_at DESC, id DESC LIMIT $5`, [postId, member.id, cursor.time, cursor.id, pageSize + 1],
     ),
     pinnedIds.length > 0 ? dbQuery<CommunityComment>(
-      `SELECT ${commentColumns} FROM community_comments WHERE post_id=$1 AND id=ANY($3::uuid[])`,
+      `SELECT ${commentColumns} FROM community_comments WHERE post_id=$1 AND hidden_at IS NULL AND id=ANY($3::uuid[])`,
       [postId, member.id, pinnedIds],
     ) : null,
   ]);
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para comentar.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const input = await request.json().catch(() => null);
   const body = typeof input?.body === "string" ? input.body.trim() : "";
   if (!isCommunityId(input?.id) || !isCommunityId(input?.postId) || !body || body.length > 600 || body.includes("\u0000")) {
@@ -52,9 +54,9 @@ export async function POST(request: Request) {
   const { rows } = await dbQuery<CommunityComment & { recipient: string | null }>(
     `WITH comment AS (
        INSERT INTO community_comments (id,post_id,user_id,author_name,body)
-       SELECT $5,id,$2,$3,$4 FROM community_posts WHERE id=$1
+       SELECT $5,id,$2,$3,$4 FROM community_posts WHERE id=$1 AND hidden_at IS NULL
        ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id
-       WHERE community_comments.user_id=EXCLUDED.user_id AND community_comments.post_id=EXCLUDED.post_id
+       WHERE community_comments.user_id=EXCLUDED.user_id AND community_comments.post_id=EXCLUDED.post_id AND community_comments.hidden_at IS NULL
        RETURNING id,post_id,user_id,author_name,body,created_at
      ), notice AS (
        INSERT INTO community_reply_notices (recipient_id,comment_id)
@@ -73,14 +75,15 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para atualizar a resposta.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const input = await request.json().catch(() => null);
   if (!isCommunityId(input?.postId) || (input?.commentId !== null && !isCommunityId(input?.commentId))) {
     return communityError("Resposta inválida.", 400);
   }
   const { rows } = await dbQuery<{ acceptedId: string | null }>(
     `UPDATE community_posts p SET accepted_comment_id=$3
-     WHERE p.id=$1 AND p.user_id=$2 AND p.topic='duvidas'
-       AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM community_comments c WHERE c.id=$3 AND c.post_id=p.id))
+     WHERE p.id=$1 AND p.user_id=$2 AND p.topic='duvidas' AND p.hidden_at IS NULL
+       AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM community_comments c WHERE c.id=$3 AND c.post_id=p.id AND c.hidden_at IS NULL))
      RETURNING accepted_comment_id AS "acceptedId"`,
     [input.postId, member.id, input.commentId],
   );

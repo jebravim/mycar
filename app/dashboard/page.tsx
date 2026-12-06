@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, type CSSProperties, FormEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { AccountSettings } from "@/app/account-settings";
 import { authClient } from "@/lib/auth/client";
 import { getOilRecommendation } from "@/lib/oil";
 import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completion";
@@ -52,7 +53,7 @@ const partSummaryViews = [
   { id: "owned", label: "Já tenho", action: "Mostrar as peças que já tenho" },
   { id: "wanted", label: "Faltam comprar", action: "Mostrar as peças que faltam comprar" },
 ] as const;
-type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[] };
+type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[]; account?: { verified: boolean; staff: boolean } };
 type CareAlert = {
   id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
 };
@@ -100,6 +101,7 @@ const dateLabel = (value:string) => new Date(`${value.slice(0,10)}T12:00:00`).to
 async function api(url:string, options?:RequestInit) {
   const response = await fetch(url,{...options,headers:{"content-type":"application/json",...(options?.headers||{})}});
   const body = await response.json().catch(()=>({}));
+  if (response.status === 401) window.location.replace("/");
   if (!response.ok) throw new Error(body.error || "Não foi possível concluir a ação");
   return body;
 }
@@ -769,6 +771,7 @@ export default function DashboardPage() {
         <details className="panel garage-settings">
           <summary>Configurações</summary>
           <ThemeToggle/>
+          {data.account && <AccountSettings {...data.account} />}
         </details>
       </>}
 

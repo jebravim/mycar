@@ -9,7 +9,8 @@ export async function sendCommunityReplyPush(recipientId: string, discussion: Co
   if (!publicKey || !privateKey) return;
 
   const { rows } = await dbQuery<{ endpoint: string; p256dh: string; auth: string }>(
-    "SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=$1 AND community_replies", [recipientId],
+    `SELECT endpoint,p256dh,auth FROM push_subscriptions WHERE user_id=$1 AND community_replies
+       AND NOT EXISTS (SELECT 1 FROM mycar_account_restrictions WHERE user_id=$1::text::uuid AND banned)`, [recipientId],
   );
   const url = communityDiscussionUrl(discussion);
   const payload = JSON.stringify({

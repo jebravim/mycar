@@ -620,3 +620,34 @@
 /* Instalação PWA */
 body{padding-top:env(safe-area-inset-top)}.install-card{position:fixed;z-index:100;left:50%;bottom:max(18px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(calc(100% - 28px),680px);display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:14px;padding:14px 15px;background:rgba(17,22,18,.97);color:#fff;border:1px solid #344037;border-radius:18px;box-shadow:0 20px 55px rgba(0,0,0,.32);backdrop-filter:blur(12px)}.install-card img{border-radius:12px}.install-card strong{display:block}.install-card p{margin:3px 0 0;color:#b8c1b9;font-size:.78rem}.install-card .primary-button{min-height:40px;padding:9px 15px}.install-close{width:32px;height:32px;border:0;border-radius:9px;background:rgba(255,255,255,.08);color:#c8d0c9;font-size:1.2rem}
 @media(max-width:600px){.install-card{grid-template-columns:auto 1fr auto;bottom:calc(82px + env(safe-area-inset-bottom))}.install-card .primary-button{grid-column:2;width:100%}.install-close{grid-column:3;grid-row:1}.login-page~.install-card{bottom:max(18px,env(safe-area-inset-bottom))}}
+
+/* Gestão e segurança da conta */
+.management-page{width:min(100%,820px);margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+.management-header{display:flex;align-items:start;justify-content:space-between;gap:14px;margin-bottom:18px}
+.management-header h1,.management-header p{margin-bottom:4px}
+.management-header p,.management-item p{color:var(--muted);overflow-wrap:anywhere}
+.management-page a.ghost-button,.account-settings a.ghost-button{display:inline-flex;align-items:center;text-decoration:none}
+.management-tabs,.management-actions,.account-settings{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.management-tabs{margin-bottom:16px}
+.management-tabs [aria-pressed="true"]{background:var(--lime);color:#17210f}
+.management-list,.management-item,.management-unlock{display:grid;gap:14px;min-width:0}
+.management-item,.management-unlock,.community-moderation{padding:18px}
+.management-item h2,.management-unlock h2,.management-item p,.management-unlock p,.community-moderation p,.account-settings p{margin:0}
+.management-item h2,.management-unlock h2{font-size:1.25rem}
+.management-unlock{justify-items:start}
+.management-unlock label{width:min(100%,320px)}
+.management-item label,.management-unlock label,.management-search label{display:grid;gap:6px;font-weight:650;min-width:0}
+.management-item input,.management-item textarea,.management-unlock input,.management-search input{width:100%;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink)}
+.management-item textarea{resize:vertical}
+.management-search{display:flex;gap:8px;align-items:end}
+.management-search label{flex:1}
+.management-dialog{width:min(calc(100% - 24px),480px);max-height:calc(100% - 32px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+.management-dialog::backdrop{background:rgb(0 0 0 / 62%)}
+.account-settings{margin-top:14px}
+.account-settings p{flex-basis:100%;font-size:.9rem}
+.community-moderation{display:grid;gap:12px;margin-bottom:12px}
+.community-moderation>div{display:grid;gap:5px;justify-items:start}
+.community-report{font-size:.84rem}
+.auth-form .secondary-button{border:0;border-radius:12px;min-height:45px;background:var(--soft);color:var(--ink);font-weight:700}
+.auth-form .login-subtitle{margin:0}
+@media(max-width:480px){.management-header{flex-direction:column}.management-tabs .ghost-button{flex:1;padding-inline:8px}.management-actions .ghost-button{padding-inline:12px}}

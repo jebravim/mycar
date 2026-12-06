@@ -46,6 +46,7 @@ const claimReminders = `
       ORDER BY overdue DESC NULLS LAST, date NULLS LAST, service_id LIMIT 1
     ) AS due
     WHERE subscription.maintenance_alerts AND subscription.last_sent_on IS DISTINCT FROM clock.today
+      AND NOT EXISTS (SELECT 1 FROM mycar_account_restrictions r WHERE r.user_id::text=subscription.user_id AND r.banned)
     ORDER BY subscription.last_sent_on NULLS FIRST, subscription.endpoint
     LIMIT 60
     FOR UPDATE OF subscription SKIP LOCKED

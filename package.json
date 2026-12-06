@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@neon/auth": "latest",
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@vercel/functions": "latest",
     "cheerio": "1.2.0",
     "ipaddr.js": "2.5.0",

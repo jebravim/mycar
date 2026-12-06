@@ -15,6 +15,7 @@ export async function GET() {
 export async function PUT(request: Request) {
   const member = await communityMember();
   if (!member) return communityError("Entre para salvar sua página.", 401);
+  if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
   const body = await request.json().catch(() => null);
   const name = typeof body?.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
   if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {

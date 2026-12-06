@@ -10,7 +10,8 @@ export async function GET() {
        c.body, n.created_at AS "createdAt", n.read_at IS NOT NULL AS read,
        count(*) FILTER (WHERE n.read_at IS NULL) OVER ()::int AS unread
      FROM community_reply_notices n JOIN community_comments c ON c.id=n.comment_id
-     WHERE n.recipient_id=$1 ORDER BY n.created_at DESC,n.comment_id DESC LIMIT 25`, [member.id],
+     JOIN community_posts p ON p.id=c.post_id
+     WHERE n.recipient_id=$1 AND c.hidden_at IS NULL AND p.hidden_at IS NULL ORDER BY n.created_at DESC,n.comment_id DESC LIMIT 25`, [member.id],
   );
   const items = rows.map(({ unread: _, ...notice }) => {
     const visible = visibleCommunityMessage(notice);
