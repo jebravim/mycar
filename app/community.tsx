@@ -6,7 +6,7 @@ import { CommunityModerationStatus, ReportContent } from "@/app/community-modera
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
-import { communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage,
+import { communityDiscussionUrl, communityInterests, communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage,
   type CommunityPost, type CommunityTopic, type CommunityPartOption, type ReactionKind,
   type CommunityDiscussion, type CommunityQuestion, type CommunityReplyNotice } from "@/lib/community";
 import { PushControls } from "./push-controls";
@@ -44,10 +44,19 @@ function linkName(value: string) {
   return URL.parse(value)?.hostname ?? "Abrir link";
 }
 
-export function Community({ active, vehicle, parts, question, initialDiscussion, onPartSaved }: {
+export function Community({ active, vehicle, parts, question, initialDiscussion, preferencesKey, onOpenGarage, onPartSaved }: {
   active: boolean; vehicle: string | null; parts: CommunityPartOption[]; question: CommunityQuestion | null;
-  initialDiscussion: CommunityDiscussion | null; onPartSaved: () => void;
+  initialDiscussion: CommunityDiscussion | null; preferencesKey?: string; onOpenGarage: () => void; onPartSaved: () => void;
 }) {
+  const interestsStorageKey = preferencesKey ? `mycar-community-interests:${preferencesKey}` : null;
+  const [interests, setInterests] = useState(() => {
+    if (!interestsStorageKey || typeof window === "undefined") return [];
+    try {
+      return communityInterests(JSON.parse(localStorage.getItem(interestsStorageKey) ?? "[]"));
+    } catch {
+      return [];
+    }
+  });
   const [topic, setTopic] = useState<CommunityTopic | "">("");
   const [feed, setFeed] = useState<(typeof feedTabs)[number]["id"]>("recommended");
   const [searchText, setSearchText] = useState("");
@@ -58,6 +67,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const [discussionPost, setDiscussionPost] = useState<CommunityPost | null>(null);
   const [discussionError, setDiscussionError] = useState("");
   const discussionHeading = useRef<HTMLHeadingElement>(null);
+  const discussionTrigger = useRef<HTMLButtonElement | null>(null);
   const [pageSettings, setPageSettings] = useState(false);
   const [myPage, setMyPage] = useState<CommunityPageIdentity | null>();
   const [myProfile, setMyProfile] = useState<CommunityProfile>();
@@ -76,9 +86,30 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const moreRequest = useRef<AbortController | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const recommendationVehicle = feed === "recommended" ? vehicle : null;
-  const query = new URLSearchParams({
+  const params = new URLSearchParams({
     ...(topic ? { topic } : {}), ...(feed === "recent" ? {} : { [feed]: "1" }), ...(search ? { q: search } : {}),
-  }).toString();
+  });
+  if (feed === "recommended") interests.forEach(interest => params.append("interest", interest));
+  const query = params.toString();
+  const showDiscovery = feed === "recommended" && !topic && !search && !searchText.trim();
+  const highlights = showDiscovery && !loading ? page.items.slice(0, 3) : [];
+  const model = vehicle?.split(" · ")[0];
+  const hasModelHighlights = highlights.some(post => post.matchesVehicle);
+
+  function toggleInterest(interest: CommunityTopic) {
+    const next = communityInterests(interests.includes(interest) ? interests.filter(item => item !== interest) : [...interests, interest]);
+    setInterests(next);
+    if (interestsStorageKey) {
+      try { localStorage.setItem(interestsStorageKey, JSON.stringify(next)); } catch { /* Keep the selection for this visit. */ }
+    }
+  }
+
+  function closeDiscussion() {
+    setDiscussion(null);
+    const trigger = discussionTrigger.current;
+    discussionTrigger.current = null;
+    if (trigger) requestAnimationFrame(() => trigger.focus());
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(searchText.trim()), 250);
@@ -242,6 +273,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     <div role="status" className="community-status">{notice}</div>
     <CommunityModerationStatus active={active} />
     <CommunityInbox active={active} openedId={discussion?.commentId} onOpen={target => {
+      discussionTrigger.current = null;
       setDiscussionPost(null);
       setDiscussion(target);
     }}/>
@@ -265,7 +297,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     {discussion && <section className="community-discussion" aria-labelledby="community-discussion">
       <div className="community-discussion-heading">
         <h2 id="community-discussion" ref={discussionHeading} tabIndex={-1}>Conversa</h2>
-        <button type="button" className="ghost-button" onClick={() => setDiscussion(null)}>Voltar ao feed</button>
+        <button type="button" className="ghost-button" onClick={closeDiscussion}>Voltar ao feed</button>
       </div>
       {discussionError ? <p className="panel community-error" role="status"><LocalizedError message={discussionError} /></p>
         : !discussionPost ? <p role="status">Carregando conversa…</p>
@@ -279,6 +311,36 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
             }}/>}
     </section>}
     <div className="community-feed-content" hidden={Boolean(discussion)}>
+    {showDiscovery && <section className="panel community-discovery" aria-labelledby="community-discovery-heading">
+      <div className="community-discovery-heading">
+        <div>
+          <h2 id="community-discovery-heading">{model ? `Seu ${model} na comunidade` : "Encontre conversas sobre seu carro"}</h2>
+          <p>{!model ? "Cadastre seu modelo para encontrar dúvidas, relatos e projetos de outros donos."
+            : hasModelHighlights ? "As conversas sobre seu modelo aparecem primeiro."
+            : "Explore os assuntos de que você gosta enquanto chegam conversas sobre seu modelo."}</p>
+        </div>
+        {!model && <button type="button" className="ghost-button" onClick={onOpenGarage}>Cadastrar meu carro</button>}
+      </div>
+      <details className="community-interests">
+        <summary>Escolher assuntos{interests.length > 0 && ` (${interests.length})`}</summary>
+        <div role="group" aria-label="Assuntos que quero ver">
+          {communityTopics.map(item => <button key={item.id} type="button" className="ghost-button"
+            aria-pressed={interests.includes(item.id)} onClick={() => toggleInterest(item.id)}>{item.label}</button>)}
+        </div>
+      </details>
+      {highlights.length > 0 && <ul className="community-discovery-posts" aria-label="Publicações em destaque">
+        {highlights.map(post => <li key={post.id}>
+          <button type="button" onClick={event => {
+            discussionTrigger.current = event.currentTarget;
+            setDiscussionPost(null);
+            setDiscussion({ postId: post.id });
+          }}>
+            <small>{topicLabel(post.topic)}{post.matchesVehicle && " · Seu modelo"}</small>
+            <strong>{post.body.trim() || `Foto de ${post.author}`}</strong>
+          </button>
+        </li>)}
+      </ul>}
+    </section>}
     <label className="community-search">Buscar na comunidade
       <input type="search" maxLength={100} placeholder="Modelo, peça ou assunto" value={searchText}
         onChange={event => setSearchText(event.target.value)}/>
@@ -312,7 +374,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         : topic ? "Escolha outro assunto ou publique para começar." : "Compartilhe algo sobre carros para começar a conversa."}</p>
     </div>}
     <div className="community-posts">
-      {page.items.map(post => <CommunityCard key={post.id} post={post}
+      {page.items.slice(highlights.length).map(post => <CommunityCard key={post.id} post={post}
         followBusy={followBusy || moreBusy} onFollow={() => changeFollow(post.followId, post)}
         onUpdate={changes => updatePost(post.id, changes)}
         onPartSaved={onPartSaved}
@@ -558,6 +620,23 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [count, setCount] = useState(post.comments);
+  const [shareUrl, setShareUrl] = useState("");
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const shareOptionsId = `share-options-${post.id}`;
+
+  function toggleShare() {
+    setCopyState("idle");
+    setShareUrl(shareUrl ? "" : new URL(communityDiscussionUrl({ postId: post.id }, "login"), location.origin).href);
+  }
+
+  async function copyShareUrl() {
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopyState("copied");
+    } catch {
+      setCopyState("manual");
+    }
+  }
 
   async function toggleFollow() {
     setError("");
@@ -659,8 +738,20 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
         {post.topic === "duvidas" ? "Respostas" : "Comentários"}{count > 0 && ` (${count})`}
       </button>
       <button type="button" aria-pressed={post.saved} disabled={busy} onClick={() => react("save")}>{post.saved ? "Salva" : "Salvar"}</button>
+      <button type="button" aria-expanded={Boolean(shareUrl)} aria-controls={shareOptionsId} onClick={toggleShare}>Compartilhar</button>
       {post.own && <button type="button" className="community-delete" disabled={busy} onClick={remove}>Excluir</button>}
       {!post.own && <ReportContent type="post" id={post.id} />}
+    </div>
+    <div id={shareOptionsId} className="community-share-options" hidden={!shareUrl}>
+      {shareUrl && <>
+        <a className="ghost-button" target="_blank" rel="noopener noreferrer"
+          href={`https://wa.me/?text=${encodeURIComponent(`Veja esta publicação no MyCar: ${shareUrl}`)}`}>WhatsApp</a>
+        <button type="button" className="ghost-button" onClick={copyShareUrl}>Copiar link</button>
+        {copyState === "copied" && <span role="status">Link copiado.</span>}
+        {copyState === "manual" && <label>Selecione e copie o link
+          <input type="url" value={shareUrl} readOnly onFocus={event => event.currentTarget.select()}/>
+        </label>}
+      </>}
     </div>
     {error && <p className="community-error" role="status"><LocalizedError message={error} /></p>}
     {showComments && <CommunityComments postId={post.id} focusedComment={focusedComment} mayHighlight={post.own && post.topic === "duvidas"}

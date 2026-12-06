@@ -12,8 +12,9 @@ import LoginForm from "./login-form";
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const cookieStore = await cookies();
   const { view, post, comment, token, error } = await searchParams;
-  const destination = view === "comunidade" && isCommunityId(post)
-    ? communityDiscussionUrl({ postId: post, ...(isCommunityId(comment) ? { commentId: comment } : {}) })
+  const discussion = view === "comunidade" && isCommunityId(post)
+    ? { postId: post, ...(isCommunityId(comment) ? { commentId: comment } : {}) } : null;
+  const destination = discussion ? communityDiscussionUrl(discussion)
     : view === "gestao" ? "/gestao" : view === "privacidade-pedidos" ? "/privacidade/pedidos" : "/dashboard";
   const resetToken = typeof token === "string" && /^[\w-]{12,256}$/.test(token) ? token : "";
   const invalidReset = error === "INVALID_TOKEN" || (token !== undefined && !resetToken);
@@ -25,6 +26,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   }
   const controller = await privacyController();
 
-  return <LoginForm destination={destination} resetToken={resetToken} invalidReset={invalidReset}
+  return <LoginForm destination={discussion ? communityDiscussionUrl(discussion, "login") : destination}
+    sharedPost={Boolean(discussion)} resetToken={resetToken} invalidReset={invalidReset}
     access={account?.status === "legal-required" ? undefined : account?.status} documents={agreementDocuments(controller)} versions={legalVersions(Boolean(controller))} verificationEmail={account?.status === "unverified" || (view === "confirmar-email" && account?.status === "active") ? account.email : ""} />;
 }

@@ -1,5 +1,5 @@
 import { dbQuery } from "@/lib/db";
-import { communityLink, communitySearchWords, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPart, type CommunityPost } from "@/lib/community";
+import { communityInterests, communityLink, communitySearchWords, communityVehicle, isCommunityId, isCommunityTopic, type CommunityPart, type CommunityPost } from "@/lib/community";
 import { communityError, communityJson, communityMember, communityPage, communityPhoto, parseCommunityCursor, visibleCommunityMessage } from "@/lib/community-server";
 import { inferCommunityQuestionTopic } from "@/lib/community-question-topic";
 import { hasInsults, insultError } from "@/lib/content-language";
@@ -14,11 +14,13 @@ export async function GET(request: Request) {
   const postId = params.get("post");
   const search = params.get("q") ?? "";
   const recommended = params.get("recommended") === "1";
+  const interests = recommended ? communityInterests(params.getAll("interest")) : [];
   const after = params.get("after");
   const rank = recommended && after ? after.split("~", 1)[0] : "0";
   const cursor = parseCommunityCursor(recommended && after ? after.slice(rank.length + 1) : after);
   if ((topic && !isCommunityTopic(topic)) || (postId !== null && !isCommunityId(postId)) || search.length > 100
-    || search.includes("\u0000") || !/^[012]$/.test(rank) || !cursor || (after && !cursor.id)) return communityError("Filtro inválido.", 400);
+    || search.includes("\u0000") || !(interests.length ? /^[0-5]$/ : /^[0-2]$/).test(rank)
+    || !cursor || (after && !cursor.id)) return communityError("Filtro inválido.", 400);
   const { rows } = await dbQuery<CommunityPost & { rank: number }>(
     `WITH member_vehicle AS (
        SELECT lower(btrim(brand) || ' ' || btrim(model)) AS label FROM vehicles
@@ -26,7 +28,8 @@ export async function GET(request: Request) {
      ), candidates AS (
        SELECT p.id, p.created_at, COALESCE(pg.name,cp.name,p.author_name) AS author, f.id AS "followId", CASE
          WHEN lower(split_part(p.vehicle,' · ',1))=v.label THEN 2
-         WHEN strpos(lower(p.body),v.label)>0 THEN 1 ELSE 0 END AS rank
+         WHEN strpos(lower(p.body),v.label)>0 THEN 1 ELSE 0 END AS vehicle_rank,
+         CASE WHEN p.topic=ANY($12::text[]) OR p.question_topic=ANY($12::text[]) THEN 1 ELSE 0 END AS interest_rank
        FROM community_posts p
        LEFT JOIN community_pages pg ON pg.id=p.page_id
        LEFT JOIN community_profiles cp ON cp.user_id=p.user_id AND p.page_id IS NULL
@@ -41,8 +44,11 @@ export async function GET(request: Request) {
          AND NOT EXISTS (SELECT 1 FROM unnest($10::text[]) AS term
            WHERE strpos(translate(lower(concat_ws(' ',p.body,p.vehicle,COALESCE(pg.name,cp.name,p.author_name),p.recommended_part->>'name')),
              'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc'),term)=0)
+     ), ranked AS (
+       SELECT *, vehicle_rank * CASE WHEN cardinality($12::text[])>0 THEN 2 ELSE 1 END + interest_rank AS rank
+       FROM candidates
      ), page AS (
-       SELECT id,author,"followId",rank FROM candidates
+       SELECT id,author,"followId",rank,vehicle_rank FROM ranked
        WHERE ($4::timestamptz IS NULL OR (rank,created_at,id)<($9::int,$4::timestamptz,$5::uuid))
        ORDER BY rank DESC, created_at DESC, id DESC LIMIT $6
      )
@@ -56,7 +62,8 @@ export async function GET(request: Request) {
          'city', COALESCE(pg.city,cp.city,''),
          'contactUrl', COALESCE(pg.contact_url,CASE WHEN cp.mode='professional' THEN cp.contact_url END)
        ) AS "authorInfo",
-       page."followId", page.rank, (SELECT id FROM community_comments c WHERE c.id=p.accepted_comment_id AND c.hidden_at IS NULL) AS "acceptedCommentId",
+       page."followId", page.rank, page.vehicle_rank>0 AS "matchesVehicle",
+       (SELECT id FROM community_comments c WHERE c.id=p.accepted_comment_id AND c.hidden_at IS NULL) AS "acceptedCommentId",
        p.recommended_part AS "recommendedPart",
        EXISTS (SELECT 1 FROM parts WHERE user_id=$1 AND source_community_post_id=p.id) AS "recommendedPartSaved",
        to_char(p.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "createdAt",
@@ -70,7 +77,7 @@ export async function GET(request: Request) {
      LEFT JOIN community_profiles cp ON cp.user_id=p.user_id AND p.page_id IS NULL
      ORDER BY page.rank DESC, p.created_at DESC, p.id DESC`,
     [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, postId ? 1 : pageSize + 1,
-      params.get("following") === "1", recommended, Number(rank), communitySearchWords(search), postId],
+      params.get("following") === "1", recommended, Number(rank), communitySearchWords(search), postId, interests],
   );
   const visible = rows.map(post => ({
     ...visibleCommunityMessage(post),

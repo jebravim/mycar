@@ -25,8 +25,8 @@ const submitText: Record<Mode, string> = {
   reset: "Salvar nova senha",
 };
 
-export default function LoginForm({ destination, verificationEmail, resetToken, invalidReset, access, documents, versions }: {
-  destination: string; verificationEmail: string; resetToken: string; invalidReset: boolean;
+export default function LoginForm({ destination, verificationEmail, resetToken, invalidReset, sharedPost, access, documents, versions }: {
+  destination: string; verificationEmail: string; resetToken: string; invalidReset: boolean; sharedPost: boolean;
   documents: AgreementDocuments; versions: LegalVersions;
   access?: "active" | "signed-out" | "unverified" | "banned" | "expired";
 }) {
@@ -51,7 +51,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     setPassword("");
     setPasswordVisible(false);
     setCode("");
-    if (mode === "reset" || invalidReset) window.history.replaceState(null, "", "/");
+    if (mode === "reset" || invalidReset) window.history.replaceState(null, "", sharedPost ? destination : "/");
   }
 
   async function sendCode(address: string) {
@@ -92,7 +92,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     try {
       const { error: signOutError } = await authClient.signOut();
       if (signOutError) throw new Error();
-      window.location.replace("/");
+      window.location.replace(sharedPost ? destination : "/");
     } catch {
       setLoading(false);
       setError("signOutFailed");
@@ -112,7 +112,8 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
     const address = email.trim().toLowerCase();
     try {
       if (mode === "forgot") {
-        const { error: failure } = await authClient.requestPasswordReset({ email: address, redirectTo: window.location.origin + "/" });
+        const redirectTo = new URL(sharedPost ? destination : "/", window.location.origin).href;
+        const { error: failure } = await authClient.requestPasswordReset({ email: address, redirectTo });
         if (failure && failure.status !== 404) throw failure;
         setMessage("resetSent");
         return;
@@ -182,6 +183,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
         <div className="login-box">
           <span className="mobile-logo"><b>MyCar</b></span>
           <h2>{blocked ? (access === "banned" ? "Conta bloqueada" : "Sessão encerrada") : titles[mode]}</h2>
+          {sharedPost && showAuthTabs && !blocked && <p className="login-subtitle">Entre ou crie uma conta para abrir a publicação compartilhada.</p>}
           {blocked ? (
             <div className="auth-form">
               <p lang={language}>{authFeedbackText(access === "banned" ? "accountBlocked" : "sessionEnded", language)}</p>

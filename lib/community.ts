@@ -37,6 +37,7 @@ export type CommunityPost = {
   liked: boolean;
   saved: boolean;
   acceptedCommentId?: string | null;
+  matchesVehicle?: boolean;
   recommendedPart?: CommunityPart | null;
   recommendedPartSaved?: boolean;
 };
@@ -51,10 +52,14 @@ export function communitySearchWords(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().split(/\s+/).filter(Boolean);
 }
 
-export function communityDiscussionUrl(discussion: CommunityDiscussion) {
+export function communityInterests(values: unknown) {
+  return Array.isArray(values) ? communityTopics.map(topic => topic.id).filter(id => values.includes(id)) : [];
+}
+
+export function communityDiscussionUrl(discussion: CommunityDiscussion, entry: "dashboard" | "login" = "dashboard") {
   const params = new URLSearchParams({ view: "comunidade", post: discussion.postId });
   if (discussion.commentId) params.set("comment", discussion.commentId);
-  return "/dashboard?" + params;
+  return (entry === "login" ? "/?" : "/dashboard?") + params;
 }
 
 export function isCommunityTopic(value: unknown): value is CommunityTopic {

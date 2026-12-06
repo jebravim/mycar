@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { communityDiscussionUrl, communityLink, communitySearchWords, communityVehicle, isCommunityTopic } from "../lib/community.ts";
+import { communityDiscussionUrl, communityInterests, communityLink, communitySearchWords, communityVehicle, isCommunityTopic } from "../lib/community.ts";
+import { legalDestination } from "../lib/privacy.ts";
 import { inferCommunityQuestionTopic } from "../lib/community-question-topic.ts";
 
 test("o vínculo do veículo usa somente a identificação do modelo", () => {
@@ -21,6 +22,20 @@ test("a busca ignora acentos e o aviso mantém o destino da conversa", () => {
   assert.deepEqual(communitySearchWords("  AUDI   Óleo  5W-40 "), ["audi", "oleo", "5w-40"]);
   assert.equal(communityDiscussionUrl({ postId: "publication", commentId: "reply" }),
     "/dashboard?view=comunidade&post=publication&comment=reply");
+});
+
+test("o link compartilhado pode passar pelo login e pelo aceite até a publicação", () => {
+  const postId = "abe70012-aa80-4bdc-ae98-5fbfd3923456";
+  const link = new URL(communityDiscussionUrl({ postId }, "login"), "https://mycar.example");
+  assert.equal(link.pathname, "/");
+  assert.equal(link.searchParams.get("view"), "comunidade");
+  assert.equal(link.searchParams.get("post"), postId);
+  assert.equal(legalDestination(communityDiscussionUrl({ postId })), `/dashboard?view=comunidade&post=${postId}`);
+});
+
+test("as preferências aceitam apenas assuntos conhecidos sem duplicatas", () => {
+  assert.deepEqual(communityInterests(["projetos", "lixo", "pecas", "projetos"]), ["pecas", "projetos"]);
+  assert.deepEqual(communityInterests("projetos"), []);
 });
 
 test("identifica o assunto da dúvida pelo texto e usa o padrão quando há empate", () => {

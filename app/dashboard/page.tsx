@@ -56,7 +56,8 @@ const partSummaryViews = [
   { id: "owned", label: "Já tenho", action: "Mostrar as peças que já tenho" },
   { id: "wanted", label: "Faltam comprar", action: "Mostrar as peças que faltam comprar" },
 ] as const;
-type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[]; account?: { verified: boolean } };
+type DashboardData = { vehicle:Vehicle; maintenance:Maintenance[]; parts:Part[];
+  account?: { verified: boolean; communityPreferencesKey: string } };
 type CareAlert = {
   id:string; severity:"urgent"|"warning"; title:string; text:string; target:"manutencoes"|"garagem"; destination:string;
 };
@@ -100,6 +101,7 @@ const manualPartPhoto = (part: Part | null) => part?.manualPhotoVersion
 const partPriceInput = (part: Part) => hasPartPrice(part) ? String(part.price).replace(".", ",") : "";
 const number = (value:number) => Number(value||0).toLocaleString("pt-BR");
 const dateLabel = (value:string) => new Date(`${value.slice(0,10)}T12:00:00`).toLocaleDateString("pt-BR",{day:"2-digit",month:"short"});
+const savedVehicleForCommunity = (vehicle: Vehicle) => vehicle.brand?.trim() && vehicle.model?.trim() ? communityVehicle(vehicle) : null;
 
 async function api(url:string, options?:RequestInit) {
   const response = await fetch(url,{...options,headers:{"content-type":"application/json",...(options?.headers||{})}});
@@ -153,6 +155,7 @@ export default function DashboardPage() {
   const photoJob = useRef(0);
   const originalPhoto = useRef("");
   const [savingVehicle, setSavingVehicle] = useState(false);
+  const [communityVehicleLabel, setCommunityVehicleLabel] = useState<string | null>(null);
   const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
   const [savingReminderSettings, setSavingReminderSettings] = useState(false);
   const [savedOilKey, setSavedOilKey] = useState("");
@@ -166,6 +169,7 @@ export default function DashboardPage() {
       const next = await api("/api/dashboard");
       const vehicle = { ...emptyData.vehicle, ...next.vehicle };
       setData({ ...next, vehicle });
+      setCommunityVehicleLabel(savedVehicleForCommunity(vehicle));
       setSavedOilKey(oilLookupKey(vehicle));
     }
     catch (error) { notifyError(error instanceof Error ? error.message : "Falha ao carregar"); }
@@ -337,6 +341,7 @@ export default function DashboardPage() {
 
   async function persistVehicle(vehicle: Vehicle) {
     await api("/api/vehicle", { method: "PUT", body: JSON.stringify(vehicle) });
+    setCommunityVehicleLabel(savedVehicleForCommunity(vehicle));
     setSavedOilKey(oilLookupKey(vehicle));
   }
 
@@ -915,8 +920,9 @@ export default function DashboardPage() {
       )}
 
       {(view === "comunidade" || communityVisited) && <div hidden={view !== "comunidade"}>
-        <Community active={view === "comunidade"} vehicle={communityVehicle(data.vehicle)} question={communityQuestion}
-          initialDiscussion={communityDiscussion}
+        <Community key={data.account?.communityPreferencesKey} active={view === "comunidade"}
+          vehicle={communityVehicleLabel} preferencesKey={data.account?.communityPreferencesKey} question={communityQuestion}
+          initialDiscussion={communityDiscussion} onOpenGarage={() => openView("garagem", "dados-veiculo")}
           parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>
       </div>}
 
@@ -989,7 +995,10 @@ export default function DashboardPage() {
               value={String(data.vehicle.oilCapacity ?? "")} onChange={event => updateVehicleField("oilCapacity", event.target.value)}/></label>
           </div>
         </details>
-        <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
+        <div className="garage-vehicle-actions">
+          <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
+          {communityVehicleLabel && <a className="ghost-button" href="/dashboard?view=comunidade">Ver na comunidade</a>}
+        </div>
         </form></div>
       </section>}
     </main>

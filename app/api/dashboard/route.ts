@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { dbQuery } from "@/lib/db";
 import { accountSession } from "@/lib/session";
 
@@ -32,7 +33,8 @@ export async function GET() {
       oilChangeKm: 10000, oilChangeMonths: 12, lastOilChangeDate: "",
       lastOilChangeMileage: null, notificationDaysBefore: 7,
     },
-    account: { verified: account.verified },
+    account: { verified: account.verified,
+      communityPreferencesKey: createHash("sha256").update(`community-interests:${userId}`).digest("hex").slice(0, 24) },
     maintenance: maintenance.rows,
     parts: parts.rows,
   });
