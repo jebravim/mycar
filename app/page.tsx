@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { accountSession } from "@/lib/session";
 import { communityDiscussionUrl, isCommunityId } from "@/lib/community";
 import { privacyController } from "@/lib/privacy-server";
+import { legalVersions } from "@/lib/privacy";
+import { agreementDocuments } from "./legal-documents";
 import LoginForm from "./login-form";
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -21,8 +23,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     if (view === "privacidade-pedidos") redirect(destination);
     redirect("/aceite?destino=" + encodeURIComponent(destination));
   }
-  const legalEnabled = Boolean(await privacyController());
+  const controller = await privacyController();
 
   return <LoginForm destination={destination} resetToken={resetToken} invalidReset={invalidReset}
-    access={account?.status === "legal-required" ? undefined : account?.status} legalEnabled={legalEnabled} verificationEmail={account?.status === "unverified" || (view === "confirmar-email" && account?.status === "active") ? account.email : ""} />;
+    access={account?.status === "legal-required" ? undefined : account?.status} documents={agreementDocuments(controller)} versions={legalVersions(Boolean(controller))} verificationEmail={account?.status === "unverified" || (view === "confirmar-email" && account?.status === "active") ? account.email : ""} />;
 }

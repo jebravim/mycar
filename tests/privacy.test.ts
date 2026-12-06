@@ -1,14 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { legalDestination, noticeVersion, termsVersion, validLegalAcceptance } from "../lib/privacy.ts";
+import { legalAcceptanceFields, legalDestination, legalVersions, validLegalAcceptance } from "../lib/privacy.ts";
 
-test("exige o aceite da versao atual dos termos e a confirmacao separada do aviso", () => {
-  const receipt = { terms: termsVersion, notice: noticeVersion, adult: true };
-  assert.equal(validLegalAcceptance(receipt), true);
-  assert.equal(validLegalAcceptance({ ...receipt, notice: null }), false);
-  assert.equal(validLegalAcceptance({ ...receipt, terms: "versao-antiga" }), false);
-  assert.equal(validLegalAcceptance({ ...receipt, adult: "true" }), false);
-  assert.equal(validLegalAcceptance({ signup: true }), false);
+test("exige confirmar a leitura separadamente e aceitar a versão atual", () => {
+  const versions = legalVersions(false);
+  const form = new FormData();
+  form.set("terms", "on");
+  form.set("notice", "on");
+  assert.equal(validLegalAcceptance(legalAcceptanceFields(form, versions), versions), false);
+  form.set("terms-read", "yes");
+  assert.equal(validLegalAcceptance(legalAcceptanceFields(form, versions), versions), false);
+  form.set("notice-read", "yes");
+  const receipt = legalAcceptanceFields(form, versions);
+  assert.equal(validLegalAcceptance(receipt, versions), true);
+  assert.equal(validLegalAcceptance({ ...receipt, notice: null }, versions), false);
+  assert.equal(validLegalAcceptance({ ...receipt, adult: "true" }, versions), false);
+  assert.equal(validLegalAcceptance({ signup: true }, versions), false);
+});
+
+test("o aceite beta não libera a versão pública", () => {
+  const beta = legalVersions(false);
+  const published = legalVersions(true);
+  const receipt = { ...beta, adult: true, termsRead: true, noticeRead: true };
+  assert.equal(validLegalAcceptance(receipt, beta), true);
+  assert.equal(validLegalAcceptance(receipt, published), false);
 });
 
 test("preserva somente rotas internas permitidas depois do aceite", () => {

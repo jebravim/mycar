@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { authClient } from "@/lib/auth/client";
-import { noticeVersion, termsVersion } from "@/lib/privacy";
+import { LegalAgreement, type AgreementDocuments } from "@/app/legal-agreement";
+import { legalAcceptanceFields, validLegalAcceptance, type LegalVersions } from "@/lib/privacy";
 
 async function recordAcceptance(data: object) {
   const response = await fetch("/api/privacy/accept", {
@@ -14,7 +15,9 @@ async function recordAcceptance(data: object) {
   }
 }
 
-export default function AcceptanceForm({ destination, pendingSignup }: { destination: string; pendingSignup: boolean }) {
+export default function AcceptanceForm({ destination, pendingSignup, documents, versions }: {
+  destination: string; pendingSignup: boolean; documents: AgreementDocuments; versions: LegalVersions;
+}) {
   const [autoSaving, setAutoSaving] = useState(pendingSignup);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -32,15 +35,15 @@ export default function AcceptanceForm({ destination, pendingSignup }: { destina
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const acceptance = legalAcceptanceFields(new FormData(event.currentTarget), versions);
+    if (!validLegalAcceptance(acceptance, versions)) {
+      setError("Leia os dois documentos e confirme os campos para continuar.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await recordAcceptance({
-        terms: form.has("terms") ? termsVersion : null,
-        notice: form.has("notice") ? noticeVersion : null,
-        adult: form.has("terms"),
-      });
+      await recordAcceptance(acceptance);
       window.location.replace(destination);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Tente novamente.");
@@ -68,14 +71,7 @@ export default function AcceptanceForm({ destination, pendingSignup }: { destina
       {autoSaving ? <p role="status">Registrando as confirmações do cadastro…</p> : <>
         <p>Leia os documentos para continuar usando o MyCar.</p>
         <form className="legal-form" onSubmit={submit}>
-          <label className="legal-choice">
-            <input name="terms" type="checkbox" required />
-            <span>Aceito os <a href="/termos" target="_blank" rel="noopener">Termos de Uso</a> e declaro ter 18 anos ou mais.</span>
-          </label>
-          <label className="legal-choice">
-            <input name="notice" type="checkbox" required />
-            <span>Li o <a href="/privacidade" target="_blank" rel="noopener">Aviso de Privacidade</a>.</span>
-          </label>
+          <LegalAgreement documents={documents} />
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="management-actions">
             <button className="primary-button" disabled={busy}>{busy ? "Aguarde…" : "Confirmar e continuar"}</button>

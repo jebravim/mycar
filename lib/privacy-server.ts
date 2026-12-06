@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { dbQuery } from "@/lib/db";
-import { noticeVersion, termsVersion } from "@/lib/privacy";
+import type { LegalVersions } from "@/lib/privacy";
 
 export const legalCookieName = "mycar_legal_signup";
 const legalCookieLifetime = 60 * 60 * 24;
@@ -12,24 +12,24 @@ export async function privacyController() {
   return controller ?? null;
 }
 
-function signature(email: string, acceptedAt: number) {
+function signature(email: string, acceptedAt: number, versions: LegalVersions) {
   return createHmac("sha256", process.env.NEON_AUTH_COOKIE_SECRET!)
-    .update(JSON.stringify(["mycar-legal", email.trim().toLowerCase(), termsVersion, noticeVersion, acceptedAt]))
+    .update(JSON.stringify(["mycar-legal", email.trim().toLowerCase(), versions.terms, versions.notice, acceptedAt]))
     .digest();
 }
 
-export function signupReceiptCookie(email: string, acceptedAt: number) {
-  const proof = signature(email, acceptedAt).toString("base64url");
+export function signupReceiptCookie(email: string, acceptedAt: number, versions: LegalVersions) {
+  const proof = signature(email, acceptedAt, versions).toString("base64url");
   return `${legalCookieName}=${acceptedAt}.${proof}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${legalCookieLifetime}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 }
 
-export function signupAcceptedAt(value: string | undefined, email: string) {
+export function signupAcceptedAt(value: string | undefined, email: string, versions: LegalVersions) {
   if (!value || !/^\d{13}\.[\w-]{43}$/.test(value)) return null;
   const [timestamp, proof] = value.split(".");
   const acceptedAt = Number(timestamp);
   const age = Date.now() - acceptedAt;
   if (age < 0 || age > legalCookieLifetime * 1000) return null;
-  return timingSafeEqual(Buffer.from(proof, "base64url"), signature(email, acceptedAt)) ? new Date(acceptedAt) : null;
+  return timingSafeEqual(Buffer.from(proof, "base64url"), signature(email, acceptedAt, versions)) ? new Date(acceptedAt) : null;
 }
 
 export function privacyJson(data: unknown, status = 200) {

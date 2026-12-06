@@ -1,5 +1,13 @@
-export const termsVersion = "2026-12-05.1";
-export const noticeVersion = "2026-12-05.1";
+const termsVersion = "2026-12-06.1";
+const noticeVersion = "2026-12-06.1";
+export const betaPrivacyEmail = "mycar.privacidade@gmail.com";
+
+export function legalVersions(published: boolean) {
+  const suffix = published ? "" : "-beta";
+  return { terms: termsVersion + suffix, notice: noticeVersion + suffix };
+}
+
+export type LegalVersions = ReturnType<typeof legalVersions>;
 
 export const privacyRequestKinds = {
   access: "Confirmar o tratamento ou acessar meus dados",
@@ -30,11 +38,23 @@ export type PrivacyRequest = {
   updatedAt: string;
 };
 
-export function validLegalAcceptance(input: unknown) {
+export function legalAcceptanceFields(form: FormData, versions: LegalVersions) {
+  return {
+    terms: form.has("terms") ? versions.terms : null,
+    notice: form.has("notice") ? versions.notice : null,
+    adult: form.has("terms"),
+    termsRead: form.has("terms-read"),
+    noticeRead: form.has("notice-read"),
+  };
+}
+
+export function validLegalAcceptance(input: unknown, versions: LegalVersions) {
   if (typeof input !== "object" || input === null) return false;
-  return "terms" in input && input.terms === termsVersion
-    && "notice" in input && input.notice === noticeVersion
-    && "adult" in input && input.adult === true;
+  return "terms" in input && input.terms === versions.terms
+    && "notice" in input && input.notice === versions.notice
+    && "adult" in input && input.adult === true
+    && "termsRead" in input && input.termsRead === true
+    && "noticeRead" in input && input.noticeRead === true;
 }
 
 export function legalDestination(destination: unknown) {

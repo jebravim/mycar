@@ -1,11 +1,11 @@
 # Privacidade do MyCar
 
-## Antes de tornar o aceite obrigatório
+## Antes de abrir o MyCar ao público
 
-- Confirmar quem atua como controlador e publicar sua identificação e o canal que recebe pedidos, inclusive de quem perdeu o acesso à conta. Publicar a identificação do encarregado quando houver indicação aplicável. Manter a caixa acompanhada por uma pessoa responsável.
+- Para o lançamento público, lembrar o responsável de informar o nome completo ou a razão social a publicar. A identificação continua pendente na fase de testes. Confirmar quem atua como controlador e publicar sua identificação e o canal que recebe pedidos, inclusive de quem perdeu o acesso à conta. Publicar a identificação do encarregado quando houver indicação aplicável. Manter a caixa acompanhada por uma pessoa responsável.
 - Validar o Aviso e os Termos com a operação real. Confirmar as regiões, os subprocessadores e os contratos da Vercel, da Neon e de outros fornecedores. Documentar a base legal e o mecanismo de cada transferência internacional. O aviso ao titular faz parte da transparência, e a proteção contratual precisa ser tratada com os fornecedores.
 - Registrar, para cada finalidade, categoria de dados, base legal, acesso interno, destinatários e prazo de guarda. Rever em particular as publicações e denúncias, os comprovantes, os backups, os registros técnicos e o tratamento baseado em legítimo interesse. Manter esse registro atualizado quando um recurso ou fornecedor mudar.
-- Confirmar quem pode acessar o painel **Gestão → Privacidade**. Testar o canal público e o atendimento a uma solicitação real antes de ativar o aceite. Na preparação local, a migração 013 deixa a configuração do controlador vazia. Uma configuração completa publica sua identidade e ativa o aceite.
+- Confirmar quem pode acessar o painel **Gestão → Privacidade**. Testar o canal público e o atendimento a uma solicitação real antes do lançamento. Durante os testes, o aceite usa uma versão beta e o canal é `mycar.privacidade@gmail.com`. A configuração do controlador publica sua identidade e passa a exigir o aceite da versão pública.
 
 ## Atender solicitações
 
