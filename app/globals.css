@@ -637,8 +637,19 @@ body{padding-top:env(safe-area-inset-top)}.install-card{position:fixed;z-index:1
 .management-unlock{justify-items:start}
 .management-unlock label{width:min(100%,320px)}
 .management-item label,.management-unlock label,.management-search label{display:grid;gap:6px;font-weight:650;min-width:0}
-.management-item input,.management-item textarea,.management-unlock input,.management-search input{width:100%;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink)}
+.management-item input,.management-item textarea,.management-item select,.management-unlock input,.management-search input{width:100%;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink)}
 .management-item textarea{resize:vertical}
+.report-status-filters .ghost-button[aria-pressed="true"]{background:var(--lime);color:#17210f}
+.report-filters summary{cursor:pointer;font-weight:750}
+.report-filters form{display:grid;gap:14px;margin-top:12px}
+.report-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.report-filter-search{grid-column:1/-1}
+.report-protocol{font-size:.86rem}
+.report-filter-grid input,.report-filter-grid select{min-width:0}
+@media(max-width:480px){
+  .report-status-filters .ghost-button{flex:1;padding-inline:10px}
+  .report-filter-grid{grid-template-columns:minmax(0,1fr)}
+}
 .management-search{display:flex;gap:8px;align-items:end}
 .management-search label{flex:1}
 .management-dialog{width:min(calc(100% - 24px),480px);max-height:calc(100% - 32px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}

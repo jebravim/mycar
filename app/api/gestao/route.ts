@@ -20,7 +20,7 @@ export async function GET(request: Request) {
   const owner = actor.staffRole === "owner";
 
   const [reports, accounts, audit] = await Promise.all([
-    dbQuery(
+    params.get("includeReports") === "0" ? null : dbQuery(
       `SELECT r.id,r.target_type AS "targetType",r.target_id AS "targetId",r.target_user_id AS "userId",
          r.created_at AS "createdAt",r.reason,r.resolved_at AS "resolvedAt",COALESCE(u.name,'Conta removida') AS author,
          COALESCE(p.body,c.body) AS body,COALESCE(p.hidden_at,c.hidden_at) IS NOT NULL AS hidden
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
   ]);
   const history = audit?.rows.slice(0, 50) ?? [];
   return staffJson({
-    reports: reports.rows, accounts: accounts.rows, audit: history,
+    reports: reports?.rows ?? [], accounts: accounts.rows, audit: history,
     auditNext: audit && audit.rows.length > 50 ? history.at(-1)?.id : null,
   });
 }

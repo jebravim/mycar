@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { reportCategories } from "@/lib/moderation-reports";
 
 type Alert = { id: string; action: "warn" | "suspend"; reason: string; createdAt: string; expiresAt: string | null };
 type ModerationStatus = { alerts: Alert[]; suspendedUntil: string | null };
@@ -70,12 +71,13 @@ export function ReportContent({ type, id }: { type: "post" | "comment"; id: stri
   async function report(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
+    const fields = new FormData(form);
     setError("");
     setBusy(true);
     try {
       const response = await fetch("/api/community/reports", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, id, reason: new FormData(form).get("reason") }),
+        body: JSON.stringify({ type, id, category: fields.get("category"), reason: fields.get("reason") }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Não foi possível enviar a denúncia.");
@@ -95,6 +97,12 @@ export function ReportContent({ type, id }: { type: "post" | "comment"; id: stri
     <dialog ref={dialog} className="management-dialog">
       <form className="management-item" onSubmit={report}>
         <h2>{type === "post" ? "Denunciar publicação" : "Denunciar comentário"}</h2>
+        <label>Tipo de denúncia
+          <select name="category" defaultValue="" required>
+            <option value="" disabled>Escolha o tipo</option>
+            {Object.entries(reportCategories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
         <label>Motivo<textarea name="reason" rows={3} minLength={3} maxLength={300} required /></label>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div className="management-actions">

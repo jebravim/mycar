@@ -1,9 +1,10 @@
 
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { startAuthentication, startRegistration, browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import PrivacyQueue from "./privacy-queue";
+import ReportQueue from "./report-queue";
 
 const labels: Record<string, string> = {
   warn: "Advertir", suspend: "Suspender na Comunidade", "lift-suspension": "Encerrar suspensão",
@@ -11,16 +12,12 @@ const labels: Record<string, string> = {
   invite: "Convidar moderador", "remove-moderator": "Remover da equipe",
 };
 
-type Report = {
-  id: string; targetType: "post" | "comment"; targetId: string; userId: string; author: string;
-  body: string | null; reason: string; createdAt: string; resolvedAt: string | null; hidden: boolean;
-};
 type Account = {
   id: string; name: string; email: string | null; role: "owner" | "moderator" | null;
   verified: boolean; banned: boolean; suspendedUntil: string | null;
 };
 type Audit = { id: string; actor: string; target: string; action: string; reason: string; createdAt: string; expiresAt: string | null };
-type Dashboard = { reports: Report[]; accounts: Account[]; audit: Audit[]; auditNext: string | null };
+type Dashboard = { accounts: Account[]; audit: Audit[]; auditNext: string | null };
 type Target = { action: string; targetType: "account" | "post" | "comment" | "report"; id: string; name: string };
 type View = "reports" | "accounts" | "audit" | "privacy";
 
@@ -62,24 +59,29 @@ export default function ManagementPanel({ displayName, owner, registered, initia
   const [target, setTarget] = useState<Target | null>(null);
   const actionDialog = useRef<HTMLDialogElement>(null);
 
+  const lockPanel = useCallback((message: string) => {
+    setUnlocked(false);
+    setDashboard(null);
+    setInvitation("");
+    setError(message);
+  }, []);
+
   useEffect(() => {
-    if (!unlocked) return;
+    if (!unlocked || (view !== "accounts" && view !== "audit")) return;
     let active = true;
     const params = new URLSearchParams(reportUser ? { user: reportUser } : { q: search });
+    params.set("includeReports", "0");
     if (auditBefore) params.set("auditBefore", auditBefore);
     managementRequest("/api/gestao?" + params).then(result => {
       if (active) setDashboard(result);
     }).catch(err => {
       if (!active) return;
-      if (err instanceof ManagementError && err.code === "PASSKEY_REQUIRED") {
-        setUnlocked(false);
-        setDashboard(null);
-        setInvitation("");
-      }
-      setError(err instanceof Error ? err.message : "Não foi possível carregar o painel.");
+      const message = err instanceof Error ? err.message : "Não foi possível carregar o painel.";
+      if (err instanceof ManagementError && err.code === "PASSKEY_REQUIRED") lockPanel(message);
+      else setError(message);
     });
     return () => { active = false; };
-  }, [unlocked, search, reportUser, auditBefore, revision]);
+  }, [unlocked, view, search, reportUser, auditBefore, revision, lockPanel]);
 
   function openAction(value: Target) {
     setStatus("");
@@ -139,12 +141,11 @@ export default function ManagementPanel({ displayName, owner, registered, initia
       actionDialog.current?.close();
       setRevision(value => value + 1);
     } catch (err) {
+      const message = err instanceof Error ? err.message : "Não foi possível aplicar a ação.";
       if (err instanceof ManagementError && err.code === "PASSKEY_REQUIRED") {
         actionDialog.current?.close();
-        setUnlocked(false);
-        setDashboard(null);
-      }
-      setError(err instanceof Error ? err.message : "Não foi possível aplicar a ação.");
+        lockPanel(message);
+      } else setError(message);
     } finally {
       setBusy(false);
     }
@@ -179,25 +180,16 @@ export default function ManagementPanel({ displayName, owner, registered, initia
         <label>Código de configuração<input value={invitation} readOnly onFocus={event => event.currentTarget.select()} /></label>
         <button type="button" className="ghost-button" onClick={() => setInvitation("")}>Ocultar código</button>
       </section>}
-      {dashboard === null && !error && <p role="status">Carregando…</p>}
-      {view === "reports" && dashboard && <section aria-label="Denúncias" className="management-list">
-        {dashboard.reports.length === 0 && <p>Nenhuma denúncia na fila.</p>}
-        {dashboard.reports.map(report => <article key={report.id} className="panel management-item">
-          <h2>{report.targetType === "post" ? "Publicação" : "Comentário"} de {report.author}</h2>
-          <p><strong>Motivo da denúncia</strong> {report.reason}</p>
-          <p>{report.body ?? "Conteúdo removido"}</p>
-          <p>{date(report.createdAt)} · {report.resolvedAt ? "Resolvida" : "Em análise"}{report.hidden ? " · Conteúdo oculto" : ""}</p>
-          <div className="management-actions">
-            {report.body !== null && <button type="button" className="ghost-button" onClick={() => openAction({
-              action: report.hidden ? "restore" : "hide", targetType: report.targetType, id: report.targetId, name: report.author,
-            })}>{report.hidden ? "Restaurar conteúdo" : "Ocultar conteúdo"}</button>}
-            {!report.resolvedAt && <button type="button" className="ghost-button" onClick={() => openAction({
-              action: "resolve", targetType: "report", id: report.id, name: report.author,
-            })}>Resolver denúncia</button>}
-            <button type="button" className="ghost-button" onClick={() => { setView("accounts"); setQuery(report.author); setReportUser(report.userId); }}>Ver conta</button>
-          </div>
-        </article>)}
-      </section>}
+      {dashboard === null && !error && (view === "accounts" || view === "audit") && <p role="status">Carregando…</p>}
+      <div hidden={view !== "reports"}>
+        <ReportQueue active={view === "reports"} revision={revision} onLocked={lockPanel}
+          onAccount={report => { setView("accounts"); setQuery(report.author); setReportUser(report.userId); }}
+          onAction={(action, report) => openAction({
+            action, name: report.author,
+            targetType: action === "resolve" ? "report" : report.targetType,
+            id: action === "resolve" ? report.id : report.targetId,
+          })} />
+      </div>
       {view === "accounts" && <section aria-label="Contas" className="management-list">
         <form className="management-search" onSubmit={event => { event.preventDefault(); setReportUser(""); setSearch(query.trim()); setRevision(value => value + 1); }}>
           <label>{owner ? "Buscar por nome ou e-mail" : "Buscar por nome"}<input value={query} maxLength={160} onChange={event => setQuery(event.target.value)} /></label>
