@@ -14,7 +14,10 @@ export default async function PrivacyRequestsPage() {
 
   return <main className="legal-page">
     <nav className="legal-links" aria-label="Navegação">
-      <a href="/dashboard?view=garagem">Garagem</a><a href="/privacidade">Aviso de Privacidade</a>
+      <a href="/privacidade">Aviso de Privacidade</a>
+      <a className="ghost-button legal-back" href="/dashboard?view=garagem" aria-label="Voltar à Garagem">
+        <span aria-hidden="true">←</span> Voltar
+      </a>
     </nav>
     <section className="panel legal-content">
       <h1>Meus dados e privacidade</h1>
