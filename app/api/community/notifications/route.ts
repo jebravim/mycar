@@ -6,11 +6,12 @@ export async function GET() {
   const member = await communityMember();
   if (!member) return communityError("Entre para ver seus avisos.", 401);
   const { rows } = await dbQuery<CommunityReplyNotice & { unread: number }>(
-    `SELECT c.id AS "commentId", c.post_id AS "postId", c.author_name AS author,
+    `SELECT c.id AS "commentId", c.post_id AS "postId", COALESCE(cp.name,c.author_name) AS author,
        c.body, n.created_at AS "createdAt", n.read_at IS NOT NULL AS read,
        count(*) FILTER (WHERE n.read_at IS NULL) OVER ()::int AS unread
      FROM community_reply_notices n JOIN community_comments c ON c.id=n.comment_id
      JOIN community_posts p ON p.id=c.post_id
+     LEFT JOIN community_profiles cp ON cp.user_id=c.user_id
      WHERE n.recipient_id=$1 AND c.hidden_at IS NULL AND p.hidden_at IS NULL ORDER BY n.created_at DESC,n.comment_id DESC LIMIT 25`, [member.id],
   );
   const items = rows.map(({ unread: _, ...notice }) => {

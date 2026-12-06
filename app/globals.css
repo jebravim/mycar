@@ -341,7 +341,19 @@
 .community-card-heading-actions { margin-left: auto; }
 .community-follow-button { min-height: 40px; font-size: .84rem; padding: 7px 12px; }
 .community-follow-button[aria-pressed="true"] { background: #e5efd9; color: #39571f; }
-.community-page-form > button, .community-follow-settings > button { justify-self: start; }
+.community-follow-settings > button { justify-self: start; }
+.community-identity-settings, .community-identity-form { display: grid; gap: 12px; margin-bottom: 12px; }
+.identity-picker .ghost-button[aria-pressed="true"] { background: var(--lime); color: #17210f; }
+.community-identity-form h2, .community-identity-form p { margin: 0; }
+.community-identity-form label { display: grid; min-width: 0; gap: 6px; font-weight: 650; }
+.community-identity-form :is(input,textarea,select) { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+.community-identity-form textarea { resize: vertical; }
+.community-identity-form > button { justify-self: start; }
+.community-identity-note { color: var(--muted); font-size: .9rem; }
+.community-author-name { border: 0; padding: 0; background: none; color: var(--ink); text-align: left; font: inherit; font-weight: 800; overflow-wrap: anywhere; }
+.community-author-name:hover { text-decoration: underline; }
+.community-author-name:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.community-identity-bio { white-space: pre-wrap; }
 .community-follow-settings { display: grid; gap: 8px; }
 .community-follow-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .community-follow-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }

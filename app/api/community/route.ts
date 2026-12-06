@@ -24,11 +24,12 @@ export async function GET(request: Request) {
        SELECT lower(btrim(brand) || ' ' || btrim(model)) AS label FROM vehicles
        WHERE user_id=$1 AND $8::boolean AND btrim(brand)<>'' AND btrim(model)<>''
      ), candidates AS (
-       SELECT p.id, p.created_at, COALESCE(pg.name, p.author_name) AS author, f.id AS "followId", CASE
+       SELECT p.id, p.created_at, COALESCE(pg.name,cp.name,p.author_name) AS author, f.id AS "followId", CASE
          WHEN lower(split_part(p.vehicle,' · ',1))=v.label THEN 2
          WHEN strpos(lower(p.body),v.label)>0 THEN 1 ELSE 0 END AS rank
        FROM community_posts p
        LEFT JOIN community_pages pg ON pg.id=p.page_id
+       LEFT JOIN community_profiles cp ON cp.user_id=p.user_id AND p.page_id IS NULL
        LEFT JOIN community_follows f ON f.follower_user_id=$1 AND (
          (p.page_id IS NULL AND f.author_user_id=p.user_id) OR f.page_id=p.page_id
        )
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
          AND (NOT $7::boolean OR f.id IS NOT NULL)
          AND ($11::uuid IS NULL OR p.id=$11)
          AND NOT EXISTS (SELECT 1 FROM unnest($10::text[]) AS term
-           WHERE strpos(translate(lower(concat_ws(' ',p.body,p.vehicle,COALESCE(pg.name,p.author_name),p.recommended_part->>'name')),
+           WHERE strpos(translate(lower(concat_ws(' ',p.body,p.vehicle,COALESCE(pg.name,cp.name,p.author_name),p.recommended_part->>'name')),
              'áàâãäéèêëíìîïóòôõöúùûüç','aaaaaeeeeiiiiooooouuuuc'),term)=0)
      ), page AS (
        SELECT id,author,"followId",rank FROM candidates
@@ -48,6 +49,13 @@ export async function GET(request: Request) {
      SELECT p.id, page.author, p.body, p.topic, p.question_topic AS "questionTopic", p.link, p.vehicle, p.photo IS NOT NULL AS "hasPhoto",
        CASE WHEN p.page_id IS NULL THEN 'person' ELSE 'page' END AS "authorKind",
        COALESCE(p.page_id::text, encode(sha256(convert_to(p.user_id, 'UTF8')), 'hex')) AS "authorKey",
+       jsonb_build_object(
+         'mode', CASE WHEN p.page_id IS NOT NULL THEN 'page' ELSE COALESCE(cp.mode,'personal') END,
+         'category', COALESCE(pg.category,cp.category),
+         'bio', COALESCE(pg.bio,cp.bio,''),
+         'city', COALESCE(pg.city,cp.city,''),
+         'contactUrl', COALESCE(pg.contact_url,CASE WHEN cp.mode='professional' THEN cp.contact_url END)
+       ) AS "authorInfo",
        page."followId", page.rank, (SELECT id FROM community_comments c WHERE c.id=p.accepted_comment_id AND c.hidden_at IS NULL) AS "acceptedCommentId",
        p.recommended_part AS "recommendedPart",
        EXISTS (SELECT 1 FROM parts WHERE user_id=$1 AND source_community_post_id=p.id) AS "recommendedPartSaved",
@@ -58,6 +66,8 @@ export async function GET(request: Request) {
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='like' AND r.user_id=$1) AS liked,
        EXISTS (SELECT 1 FROM community_reactions r WHERE r.post_id=p.id AND r.kind='save' AND r.user_id=$1) AS saved
      FROM page JOIN community_posts p ON p.id=page.id
+     LEFT JOIN community_pages pg ON pg.id=p.page_id
+     LEFT JOIN community_profiles cp ON cp.user_id=p.user_id AND p.page_id IS NULL
      ORDER BY page.rank DESC, p.created_at DESC, p.id DESC`,
     [member.id, topic || null, params.get("saved") === "1", cursor.time, cursor.id, postId ? 1 : pageSize + 1,
       params.get("following") === "1", recommended, Number(rank), communitySearchWords(search), postId],
@@ -116,7 +126,8 @@ export async function POST(request: Request) {
   const result = await dbQuery<{ id: string }>(
     `WITH selected_page AS (SELECT name FROM community_pages WHERE id=$10::uuid AND owner_user_id=$2)
      INSERT INTO community_posts (id,user_id,author_name,body,topic,link,vehicle,photo,recommended_part,page_id,question_topic)
-     SELECT $1,$2,COALESCE((SELECT name FROM selected_page),$3),$4,$5,$6,$7,$8,$9,$10::uuid,$11
+     SELECT $1,$2,COALESCE((SELECT name FROM selected_page),(SELECT name FROM community_profiles WHERE user_id=$2),$3),
+       $4,$5,$6,$7,$8,$9,$10::uuid,$11
      WHERE $10::uuid IS NULL OR EXISTS (SELECT 1 FROM selected_page)
      ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id WHERE community_posts.user_id=EXCLUDED.user_id AND community_posts.hidden_at IS NULL
      RETURNING id`,

@@ -1,3 +1,5 @@
+import type { CommunityAuthorInfo, IdentityMode } from "./community-identities.ts";
+
 export const communityTopics = [
   { id: "geral", label: "Geral" },
   { id: "duvidas", label: "Dúvidas" },
@@ -14,12 +16,13 @@ export type CommunityPart = { name: string; store: string; price: number; url: s
 export type CommunityPartOption = CommunityPart & { id: string };
 export type CommunityAuthorKind = "person" | "page";
 export type CommunityAuthorPage = { id: string; name: string };
-export type CommunityFollow = { id: string; name: string; kind: CommunityAuthorKind };
+export type CommunityFollow = { id: string; name: string; kind: CommunityAuthorKind; identityMode?: IdentityMode };
 export type CommunityPost = {
   id: string;
   author: string;
   authorKind: CommunityAuthorKind;
   authorKey: string;
+  authorInfo?: CommunityAuthorInfo;
   followId: string | null;
   body: string;
   topic: CommunityTopic;
@@ -37,7 +40,7 @@ export type CommunityPost = {
   recommendedPart?: CommunityPart | null;
   recommendedPartSaved?: boolean;
 };
-export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean };
+export type CommunityComment = { id: string; author: string; body: string; createdAt: string; own: boolean; professional?: boolean };
 export type CommunityPage<T> = { items: T[]; next: string | null };
 export type CommunityDiscussion = { postId: string; commentId?: string };
 export type CommunityQuestion = { source: "pecas" | "manutencao" };
