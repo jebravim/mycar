@@ -1001,7 +1001,8 @@ export default function DashboardPage() {
       <section className="garage-settings-content">
         <header className="garage-settings-header">
           <h2 id="garage-settings-title">Configurações</h2>
-          <button type="button" className="ghost-button" onClick={() => settingsDialog.current?.close()}>Fechar</button>
+          <button type="button" className="ghost-button dialog-close" aria-label="Fechar"
+            onClick={() => settingsDialog.current?.close()}>×</button>
         </header>
         <ThemeToggle/>
         {data.account && <AccountSettings {...data.account} />}

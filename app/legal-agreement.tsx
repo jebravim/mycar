@@ -53,7 +53,7 @@ export function LegalAgreement({ documents }: { documents: AgreementDocuments })
       {activeDocument && <>
         <header className="legal-reader-header">
           <strong id={label}>{activeDocument === "terms" ? "Termos de Uso" : "Aviso de Privacidade"}</strong>
-          <button type="button" className="ghost-button" onClick={closeDocument}>Fechar</button>
+          <button type="button" className="ghost-button dialog-close" aria-label="Fechar" onClick={closeDocument}>×</button>
         </header>
         <div ref={reader} tabIndex={0} className="legal-content legal-reader-body">
           {documents[activeDocument]}

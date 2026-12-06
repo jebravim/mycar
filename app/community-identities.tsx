@@ -101,12 +101,15 @@ export function CommunityAuthorCard({ name, info }: { name: string; info: Commun
     </button>
     <dialog className="management-dialog" aria-labelledby={title} ref={details}>
       <div className="management-item">
-        <h2 id={title}>{name}</h2>
+        <div className="identity-dialog-header">
+          <h2 id={title}>{name}</h2>
+          <button type="button" className="ghost-button dialog-close" aria-label="Fechar"
+            onClick={() => details.current?.close()}>×</button>
+        </div>
         <p>{identityLabels[info.mode]}{category && " · " + category}</p>
         {info.city && <p>{info.city}</p>}
         {info.bio && <p className="community-identity-bio">{info.bio}</p>}
         {info.contactUrl && <a href={info.contactUrl} target="_blank" rel="nofollow ugc noopener noreferrer">Abrir contato público ↗</a>}
-        <button type="button" className="ghost-button" onClick={() => details.current?.close()}>Fechar</button>
       </div>
     </dialog>
   </>;

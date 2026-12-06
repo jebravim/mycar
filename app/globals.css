@@ -354,6 +354,8 @@
 .community-author-name:hover { text-decoration: underline; }
 .community-author-name:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .community-identity-bio { white-space: pre-wrap; }
+.identity-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.identity-dialog-header h2 { min-width: 0; overflow-wrap: anywhere; }
 .community-follow-settings { display: grid; gap: 8px; }
 .community-follow-list ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .community-follow-list li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
@@ -669,6 +671,8 @@ body{padding-top:env(safe-area-inset-top)}.install-card{position:fixed;z-index:1
 .management-search label{flex:1}
 .management-dialog,.garage-settings-dialog{width:min(calc(100% - 24px),480px);max-height:calc(100% - 32px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
 .management-dialog::backdrop,.garage-settings-dialog::backdrop{background:rgb(0 0 0 / 62%)}
+.dialog-close { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; min-height: 44px; padding: 0; font-size: 1.6rem; line-height: 1; }
+.dialog-close:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .account-settings{margin-top:14px}
 .account-settings p{flex-basis:100%;font-size:.9rem}
 .community-moderation{display:grid;gap:12px;margin-bottom:12px}
