@@ -128,6 +128,7 @@ export default function DashboardPage() {
   const [communityDiscussion, setCommunityDiscussion] = useState<CommunityDiscussion | null>(null);
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
+  const settingsDialog = useRef<HTMLDialogElement>(null);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
   const [completion, setCompletion] = useState<ServiceCompletion | null>(null);
   const [savingCompletion, setSavingCompletion] = useState(false);
@@ -709,6 +710,11 @@ export default function DashboardPage() {
             ♢{alerts.length > 0 && <b>{alerts.length}</b>}
           </button>
           <span className="cloud-badge">● Sincronizado</span>
+          {view === "garagem" && <button type="button" className="notification-button garage-settings-button"
+            aria-label="Abrir configurações" aria-haspopup="dialog" aria-controls="garage-settings-dialog" title="Configurações"
+            onClick={() => settingsDialog.current?.showModal()}>
+            <span aria-hidden="true">⚙︎</span>
+          </button>}
         </div>
       </header>
 
@@ -773,11 +779,6 @@ export default function DashboardPage() {
             <button className="dark-button" onClick={mayPlanOil ? planOilChange : () => focusDashboardDestination("dados-oleo")}>{mayPlanOil ? "Planejar troca" : "Ver dados do óleo"}</button>
           </div>
         </section>
-        <details className="panel garage-settings">
-          <summary>Configurações</summary>
-          <ThemeToggle/>
-          {data.account && <AccountSettings {...data.account} />}
-        </details>
       </>}
 
       {view === "manutencoes" && <section>
@@ -990,13 +991,25 @@ export default function DashboardPage() {
         </details>
         <button className="primary-button" disabled={savingVehicle || photoBusy}>{savingVehicle ? "Salvando…" : "Salvar veículo e consultar óleo"}</button>
         </form></div>
-        <button type="button" className="ghost-button mobile-signout" disabled={signingOut} onClick={signOut}>
-          {signingOut ? "Saindo…" : "Sair da conta"}
-        </button>
       </section>}
     </main>
 
     <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView} mobile/>
+
+    {view === "garagem" && <dialog ref={settingsDialog} id="garage-settings-dialog" className="garage-settings-dialog"
+      aria-labelledby="garage-settings-title">
+      <section className="garage-settings-content">
+        <header className="garage-settings-header">
+          <h2 id="garage-settings-title">Configurações</h2>
+          <button type="button" className="ghost-button" onClick={() => settingsDialog.current?.close()}>Fechar</button>
+        </header>
+        <ThemeToggle/>
+        {data.account && <AccountSettings {...data.account} />}
+        <button type="button" className="ghost-button garage-settings-sign-out" disabled={signingOut} onClick={signOut}>
+          {signingOut ? "Saindo…" : "Sair da conta"}
+        </button>
+      </section>
+    </dialog>}
 
     {modal === "maintenance" && (
       <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingMaintenance) setModal(null); }}>
