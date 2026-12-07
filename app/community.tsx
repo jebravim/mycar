@@ -6,11 +6,11 @@ import { CommunityModerationStatus, ReportContent } from "@/app/community-modera
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
-import { communityDiscussionUrl, communityInterests, communityQuestionSearch, communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage, type CommunityPreferences,
+import { communityDiscussionUrl, communityInterests, communityQuestionSearch, communityTopics, maxCommunityPhotoBytes, type CommunityComment, type CommunityFollow, type CommunityPage, type CommunityPreferences,
   type CommunityPost, type CommunityTopic, type CommunityPartOption, type ReactionKind,
   type CommunityDiscussion, type CommunityQuestion, type CommunityReplyNotice } from "@/lib/community";
 import { PushControls } from "./push-controls";
-import { CommunityAuthorCard, CommunityIdentitySettings } from "./community-identities";
+import { CommunityAuthorCard, CommunityIdentitySettings, type PublishingIdentity } from "./community-identities";
 import { identityCategoryLabel, identityLabels, type CommunityPageIdentity, type CommunityProfile } from "@/lib/community-identities";
 
 const initialPage = { items: [], next: null };
@@ -44,9 +44,10 @@ function linkName(value: string) {
   return URL.parse(value)?.hostname ?? "Abrir link";
 }
 
-export function Community({ active, vehicle, parts, question, initialDiscussion, preferencesKey, onOpenGarage, onPartSaved }: {
+export function Community({ active, vehicle, parts, question, initialDiscussion, preferencesKey, identity, createPageRequest, onOpenGarage, onPartSaved }: {
   active: boolean; vehicle: string | null; parts: CommunityPartOption[]; question: CommunityQuestion | null;
   initialDiscussion: CommunityDiscussion | null; preferencesKey?: string; onOpenGarage: () => void; onPartSaved: () => void;
+  identity: PublishingIdentity; createPageRequest: number;
 }) {
   const interestsStorageKey = preferencesKey ? `mycar-community-interests:${preferencesKey}` : null;
   const [interests, setInterests] = useState(() => {
@@ -68,11 +69,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const [discussionError, setDiscussionError] = useState("");
   const discussionHeading = useRef<HTMLHeadingElement>(null);
   const discussionTrigger = useRef<HTMLButtonElement | null>(null);
-  const [pageSettings, setPageSettings] = useState(false);
-  const [myPage, setMyPage] = useState<CommunityPageIdentity | null>();
-  const [myProfile, setMyProfile] = useState<CommunityProfile>();
-  const [pageError, setPageError] = useState("");
-  const [pageRetry, setPageRetry] = useState(0);
+  const [pageSettings, setPageSettings] = useState<"profile" | "page" | null>(createPageRequest ? "page" : null);
+  const { page: myPage, profile: myProfile, error: pageError, retry: retryIdentity } = identity;
   const [showFollowing, setShowFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [followRevision, setFollowRevision] = useState(0);
@@ -183,6 +181,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       onOpenProject: project ? () => openProject(project) : undefined,
       onFollowProject: project ? () => changePreference({ kind: "project", id: project.id, active: !followed }) : undefined,
       onDismiss: feed === "recommended" && !post.own ? () => dismiss(post.id, true) : undefined,
+      commentProfileName: identity.activePage ? identity.profile?.name : undefined,
       preferenceBusy,
     };
   }
@@ -215,17 +214,12 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   }, [discussion]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    communityApi<{ page: CommunityPageIdentity | null; profile: CommunityProfile }>("/pages", { signal: controller.signal })
-      .then(data => {
-        if (!controller.signal.aborted) {
-          setMyPage(data.page);
-          setMyProfile(data.profile);
-        }
-      })
-      .catch(error => { if (!controller.signal.aborted) setPageError(errorText(error)); });
-    return () => controller.abort();
-  }, [pageRetry]);
+    if (!createPageRequest) return;
+    setPageSettings("page");
+    setDiscussion(null);
+    const frame = requestAnimationFrame(() => document.getElementById("community-identity-settings")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [createPageRequest]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -340,8 +334,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     <div className="community-head">
       <p>Converse sobre carros, compartilhe experiências e acompanhe os assuntos que você gosta.</p>
       <div className="community-head-actions">
-        <button type="button" className="ghost-button" aria-expanded={pageSettings}
-          onClick={() => { setNotice(""); setPageSettings(value => !value); }}>Perfil e página</button>
+        <button type="button" className="ghost-button" aria-expanded={Boolean(pageSettings)}
+          onClick={() => { setNotice(""); setPageSettings(value => value ? null : "profile"); }}>Perfil e página</button>
         <button type="button" className="primary-button" aria-expanded={composer}
           onClick={() => { setNotice(""); setComposerQuestion(null); if (!composer) closeDiscussion(); setComposer(value => !value); }}>
           {composer ? "Fechar publicação" : "+ Publicar"}
@@ -349,6 +343,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
+    {identity.activePage && !composer && <p className="community-publishing-as">Novas publicações como <strong>{identity.activePage.name}</strong></p>}
     {preferenceError && <p role="status" className="community-error"><LocalizedError message={preferenceError}/></p>}
     {dismissedPostId && <div className="community-head-actions" role="status">Publicação ocultada do Para você.
       <button type="button" className="ghost-button" disabled={preferenceBusy} onClick={() => dismiss(dismissedPostId, false)}>Desfazer</button>
@@ -360,21 +355,21 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       setDiscussion(target);
     }}/>
     {pageSettings && (pageError ? <p className="panel community-error" role="status"><LocalizedError message={pageError} />{" "}
-      <button type="button" className="ghost-button" onClick={() => { setPageError(""); setPageRetry(value => value + 1); }}>Tentar novamente</button>
+      <button type="button" className="ghost-button" onClick={retryIdentity}>Tentar novamente</button>
     </p> : myPage === undefined || !myProfile ? <p role="status">Carregando perfil e página…</p> : (
-      <CommunityIdentitySettings profile={myProfile} page={myPage} saveProfile={async draft => {
+      <CommunityIdentitySettings key={pageSettings} initialIdentity={pageSettings} profile={myProfile} page={myPage} saveProfile={async draft => {
         const result = await communityApi<{ profile: CommunityProfile }>("/profile", { method: "PUT", body: JSON.stringify(draft) });
-        setMyProfile(result.profile);
+        identity.saveProfile(result.profile);
         setNotice("Perfil atualizado.");
         setRevision(value => value + 1);
       }} savePage={async draft => {
         const result = await communityApi<{ page: CommunityPageIdentity }>("/pages", { method: "PUT", body: JSON.stringify(draft) });
-        setMyPage(result.page);
+        identity.savePage(result.page);
         setNotice(myPage ? "Página atualizada." : "Página criada. Escolha como quer assinar sua próxima publicação.");
         setRevision(value => value + 1);
       }} />
     ))}
-    {composer && <div hidden={Boolean(discussion)}><CommunityComposer vehicle={vehicle} parts={parts} authorPage={myPage} authorProfile={myProfile}
+    {composer && <div hidden={Boolean(discussion)}><CommunityComposer vehicle={vehicle} parts={parts} identity={identity}
       question={composerQuestion} onPublished={published} onOpenAnswer={postId => { setDiscussionPost(null); setDiscussion({ postId }); }}/></div>}
     {discussion && <section className="community-discussion" aria-labelledby="community-discussion">
       <div className="community-discussion-heading">
@@ -627,9 +622,8 @@ function CommunityFollowingList({ revision, busy, onUnfollow }: {
   </section>;
 }
 
-function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question, onPublished, onOpenAnswer }: {
-  vehicle: string | null; parts: CommunityPartOption[]; authorPage: CommunityAuthorPage | null | undefined;
-  authorProfile?: CommunityProfile; onOpenAnswer: (id: string) => void;
+function CommunityComposer({ vehicle, parts, identity, question, onPublished, onOpenAnswer }: {
+  vehicle: string | null; parts: CommunityPartOption[]; identity: PublishingIdentity; onOpenAnswer: (id: string) => void;
   question: CommunityQuestion | null; onPublished: () => void;
 }) {
   const [body, setBody] = useState("");
@@ -638,7 +632,7 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
   const [photo, setPhoto] = useState("");
   const [shareVehicle, setShareVehicle] = useState(false);
   const [recommendedPartId, setRecommendedPartId] = useState("");
-  const [pageId, setPageId] = useState("");
+  const [draftPage, setDraftPage] = useState<string>();
   const [loadingPhoto, setLoadingPhoto] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
@@ -650,6 +644,10 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
   const bodyPlaceholder = question?.source === "pecas" ? "Ex.: Qual pastilha de freio serve no meu carro?"
     : question ? "Ex.: O que pode causar barulho ao frear?" : "Escreva sobre qualquer assunto de carros…";
   const questionSearch = question || topic === "duvidas" ? communityQuestionSearch(body).join(" ") : "";
+  const defaultPageId = identity.activePage?.id ?? "";
+  const selectedPageId = draftPage !== undefined && (draftPage === "" || draftPage === identity.page?.id) ? draftPage : defaultPageId;
+
+  useEffect(() => { setDraftPage(undefined); }, [defaultPageId]);
 
   useEffect(() => {
     setSuggestions([]);
@@ -686,7 +684,7 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (publishing || loadingPhoto || !canPublish) return;
+    if (publishing || loadingPhoto || !canPublish || !identity.profile) return;
     setError("");
     setPublishing(true);
     try {
@@ -694,7 +692,7 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
       await communityApi("", {
         method: "POST",
         body: JSON.stringify({ id: draftId.current, body, ...(question ? { question: true } : { topic }), link: link.trim(), shareVehicle, recommendedPartId,
-          pageId: pageId || null, photo: photo.split(",")[1] ?? null }),
+          pageId: selectedPageId || null, photo: photo.split(",")[1] ?? null }),
       });
       onPublished();
     } catch (error) {
@@ -706,10 +704,12 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
 
   return <form className="panel community-composer" onSubmit={publish}>
     <h2>{question ? "Perguntar à comunidade" : "Nova publicação"}</h2>
-    {authorPage && <label>Publicar como<select value={pageId} onChange={event => setPageId(event.target.value)}>
-      <option value="">{authorProfile?.mode === "professional" ? "Meu perfil profissional" : "Meu perfil pessoal"}</option>
-      <option value={authorPage.id}>{authorPage.name} · Página</option>
-    </select></label>}
+    {identity.page && identity.profile && <label>Publicar como
+      <select value={selectedPageId} disabled={publishing} onChange={event => setDraftPage(event.target.value)}>
+        <option value="">{identity.profile.name} · {identityLabels[identity.profile.mode]}</option>
+        <option value={identity.page.id}>{identity.page.name} · Página</option>
+      </select>
+    </label>}
     <label>{question ? "Qual é sua dúvida?" : "O que você quer compartilhar?"}
       <textarea ref={bodyField} rows={4} maxLength={1500} placeholder={bodyPlaceholder} value={body}
         onChange={event => setBody(event.target.value)}/>
@@ -743,13 +743,17 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
       <img src={photo} alt="Prévia da foto que será publicada"/>
       <button type="button" className="ghost-button" onClick={() => setPhoto("")} disabled={publishing || loadingPhoto}>Remover foto</button>
     </div>}
+    {identity.error ? <div className="community-head-actions" role="status">
+      <LocalizedError message={identity.error}/>
+      <button type="button" className="ghost-button" onClick={identity.retry}>Tentar novamente</button>
+    </div> : !identity.profile && <p role="status">Carregando perfil e página…</p>}
     {error && <p className="community-error" role="status"><LocalizedError message={error} /></p>}
     <div className="community-composer-actions">
       <label className="ghost-button file-button">
         {loadingPhoto ? "Preparando foto…" : photo ? "Trocar foto" : "Adicionar foto"}
         <input type="file" accept="image/*" className="photo-file-input" onChange={choosePhoto} disabled={loadingPhoto || publishing}/>
       </label>
-      <button type="submit" className="primary-button" disabled={publishing || loadingPhoto || !canPublish}>
+      <button type="submit" className="primary-button" disabled={publishing || loadingPhoto || !canPublish || !identity.profile}>
         {publishing ? "Publicando…" : "Publicar"}
       </button>
     </div>
@@ -757,12 +761,12 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
 }
 
 function CommunityCard({ post, openComments, focusedComment, followBusy, onFollow, onUpdate, onPartSaved, onRemove,
-  projectFollowed, onOpenProject, onFollowProject, onDismiss, preferenceBusy }: {
+  projectFollowed, onOpenProject, onFollowProject, onDismiss, commentProfileName, preferenceBusy }: {
   post: CommunityPost; followBusy: boolean; onFollow: () => Promise<void>;
   openComments?: boolean; focusedComment?: string;
   onUpdate: (changes: Partial<CommunityPost>) => void; onPartSaved: () => void; onRemove: () => void;
   projectFollowed: boolean; onOpenProject?: () => void; onFollowProject?: () => Promise<boolean>;
-  onDismiss?: () => void; preferenceBusy: boolean;
+  onDismiss?: () => void; commentProfileName?: string; preferenceBusy: boolean;
 }) {
   const [showComments, setShowComments] = useState(Boolean(openComments));
   const [busy, setBusy] = useState(false);
@@ -913,13 +917,14 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
     </div>
     {error && <p className="community-error" role="status"><LocalizedError message={error} /></p>}
     {showComments && <CommunityComments postId={post.id} focusedComment={focusedComment} mayHighlight={post.own && post.topic === "duvidas"}
+      profileName={commentProfileName}
       onHighlight={acceptedCommentId => onUpdate({ acceptedCommentId })}
       onCount={change => setCount(value => Math.max(0, value + change))}/>}
   </article>;
 }
 
-function CommunityComments({ postId, focusedComment, mayHighlight, onCount, onHighlight }: {
-  postId: string; focusedComment?: string; mayHighlight: boolean;
+function CommunityComments({ postId, focusedComment, mayHighlight, profileName, onCount, onHighlight }: {
+  postId: string; focusedComment?: string; mayHighlight: boolean; profileName?: string;
   onCount: (change: number) => void; onHighlight: (id: string | null) => void;
 }) {
   const [page, setPage] = useState<CommunityPage<CommunityComment>>(initialPage);
@@ -1036,6 +1041,7 @@ function CommunityComments({ postId, focusedComment, mayHighlight, onCount, onHi
 
   return <section className="community-comments" aria-label="Comentários">
     <form onSubmit={comment}>
+      {profileName && <p className="community-publishing-as">Comentando com seu perfil de {profileName}.</p>}
       <label>Escreva um comentário<textarea rows={2} maxLength={600} value={body} onChange={event => setBody(event.target.value)}/></label>
       <button className="dark-button" type="submit" disabled={busy || loading || !body.trim()}>Comentar</button>
     </form>

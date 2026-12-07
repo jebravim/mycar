@@ -11,6 +11,7 @@ import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completio
 import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
+import { PublishingIdentitySwitch, usePublishingIdentity } from "@/app/community-identities";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkshopSheetDialog } from "@/app/workshop-sheet";
@@ -134,6 +135,7 @@ export default function DashboardPage() {
   const [loading,setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const settingsDialog = useRef<HTMLDialogElement>(null);
+  const [createPageRequest, setCreatePageRequest] = useState(0);
   const [modal,setModal] = useState<"maintenance"|"part"|null>(null);
   const [completion, setCompletion] = useState<ServiceCompletion | null>(null);
   const [savingCompletion, setSavingCompletion] = useState(false);
@@ -167,6 +169,7 @@ export default function DashboardPage() {
   const [oilLookupAttempt, setOilLookupAttempt] = useState(0);
   const [maintenanceForm, setMaintenanceForm] = useState(newMaintenanceForm);
   const [partForm, setPartForm] = useState(emptyPartForm);
+  const publishingIdentity = usePublishingIdentity(!loading && (view === "comunidade" || view === "garagem"), data.account?.communityPreferencesKey);
 
   async function reload() {
     try {
@@ -756,7 +759,7 @@ export default function DashboardPage() {
             openView("pecas");
           }}/>
         </div>
-        <ProjectDiary vehicle={communityVehicleLabel} parts={data.parts.map(part => ({ id: part.id, label: part.name }))}
+        <ProjectDiary vehicle={communityVehicleLabel} identity={publishingIdentity} parts={data.parts.map(part => ({ id: part.id, label: part.name }))}
           services={data.maintenance.map(service => ({ id: service.id, label: service.title }))}/>
         <div className="dashboard-columns">
           <section className="panel">
@@ -934,6 +937,7 @@ export default function DashboardPage() {
       {(view === "comunidade" || communityVisited) && <div hidden={view !== "comunidade"}>
         <Community key={data.account?.communityPreferencesKey} active={view === "comunidade"}
           vehicle={communityVehicleLabel} preferencesKey={data.account?.communityPreferencesKey} question={communityQuestion}
+          identity={publishingIdentity} createPageRequest={createPageRequest}
           initialDiscussion={communityDiscussion} onOpenGarage={() => openView("garagem", "dados-veiculo")}
           parts={data.parts.filter(part => part.store.trim() && hasPartPrice(part))} onPartSaved={() => { void reload(); }}/>
       </div>}
@@ -1027,6 +1031,11 @@ export default function DashboardPage() {
           <button type="button" className="ghost-button dialog-close" aria-label="Fechar"
             onClick={() => settingsDialog.current?.close()}>×</button>
         </header>
+        <PublishingIdentitySwitch identity={publishingIdentity} onCreatePage={() => {
+          settingsDialog.current?.close();
+          setCreatePageRequest(value => value + 1);
+          openView("comunidade");
+        }}/>
         <ThemeToggle/>
         {data.account && <AccountSettings {...data.account} />}
         <button type="button" className="ghost-button garage-settings-sign-out" disabled={signingOut} onClick={signOut}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LocalizedError } from "@/app/localized-error";
 import {
   identityCategoryLabel, identityLabels, pageCategories, professionalCategories,
@@ -8,15 +8,97 @@ import {
 } from "@/lib/community-identities";
 
 type IdentityDraft = IdentityDetails & { mode: IdentityMode };
+type Identities = { profile: CommunityProfile; page: CommunityPageIdentity | null };
+const identityLoadError = "Não foi possível carregar seu perfil e sua página.";
 
-export function CommunityIdentitySettings({ profile, page, saveProfile, savePage }: {
+export function usePublishingIdentity(enabled: boolean, accountKey?: string) {
+  const storageKey = accountKey ? `mycar-publishing-identity:${accountKey}` : null;
+  const [identities, setIdentities] = useState<Identities>();
+  const [savedPage, setSavedPage] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    try { setSavedPage(storageKey ? localStorage.getItem(storageKey) : null); }
+    catch { setSavedPage(null); }
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (!enabled || identities) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch("/api/community/pages", { cache: "no-store", signal: controller.signal });
+        if (response.status === 401) { window.location.replace("/"); return; }
+        if (!response.ok) throw new Error(identityLoadError);
+        const result: Identities = await response.json();
+        if (!controller.signal.aborted) setIdentities(result);
+      } catch {
+        if (!controller.signal.aborted) setError(identityLoadError);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [enabled, revision, identities]);
+
+  const page = identities?.page;
+  const activePage = page?.id === savedPage ? page : null;
+
+  function choosePage(id: string | null) {
+    if (id && page?.id !== id) return;
+    setSavedPage(id);
+    if (!storageKey) return;
+    try {
+      if (id) localStorage.setItem(storageKey, id);
+      else localStorage.removeItem(storageKey);
+    } catch { /* Keep the current selection while the app is open. */ }
+  }
+
+  return {
+    page, profile: identities?.profile, activePage, error, choosePage,
+    retry: () => { setError(""); setRevision(value => value + 1); },
+    saveProfile: (profile: CommunityProfile) => setIdentities(current => current && { ...current, profile }),
+    savePage: (page: CommunityPageIdentity) => setIdentities(current => current && { ...current, page }),
+  };
+}
+
+export type PublishingIdentity = ReturnType<typeof usePublishingIdentity>;
+
+export function PublishingIdentitySwitch({ identity, onCreatePage }: { identity: PublishingIdentity; onCreatePage: () => void }) {
+  const { profile, page, activePage, error, choosePage, retry } = identity;
+  return <details className="settings-identity-switch">
+    <summary>
+      <strong>Alternar perfil ou página</strong>
+      {profile && <small>Publicando como {activePage?.name ?? profile.name}</small>}
+    </summary>
+    {error ? <div className="settings-identity-options">
+      <p role="status"><LocalizedError message={error}/></p>
+      <button type="button" className="ghost-button" onClick={retry}>Tentar novamente</button>
+    </div> : !profile ? <p role="status">Carregando perfil e página…</p> : (
+      <div className="settings-identity-options" role="group" aria-label="Identidade para publicar na Comunidade">
+        <button type="button" className="ghost-button" aria-pressed={!activePage} onClick={() => choosePage(null)}>
+          <span><strong>{profile.name}</strong><small>{identityLabels[profile.mode]}</small></span>
+          {!activePage && <span aria-hidden="true">✓</span>}
+        </button>
+        {page ? <button type="button" className="ghost-button" aria-pressed={Boolean(activePage)} onClick={() => choosePage(page.id)}>
+          <span><strong>{page.name}</strong><small>{identityCategoryLabel("page", page.category) || "Página"}</small></span>
+          {activePage && <span aria-hidden="true">✓</span>}
+        </button> : <button type="button" className="ghost-button" onClick={onCreatePage}>Criar página</button>}
+        <span className="settings-identity-announcement" role="status">Publicando como {activePage?.name ?? profile.name}</span>
+      </div>
+    )}
+  </details>;
+}
+
+export function CommunityIdentitySettings({ profile, page, initialIdentity = "profile", saveProfile, savePage }: {
   profile: CommunityProfile;
   page: CommunityPageIdentity | null;
+  initialIdentity?: "profile" | "page";
   saveProfile: (draft: CommunityProfile) => Promise<void>;
   savePage: (draft: IdentityDetails) => Promise<void>;
 }) {
-  const [selected, setSelected] = useState<"profile" | "page">("profile");
-  return <section className="panel community-identity-settings" aria-label="Perfil e página">
+  const [selected, setSelected] = useState(initialIdentity);
+  return <section id="community-identity-settings" className="panel community-identity-settings" aria-label="Perfil e página" tabIndex={-1}>
     <div className="management-actions identity-picker" role="group" aria-label="Identidade para editar">
       <button type="button" className="ghost-button" aria-pressed={selected === "profile"} onClick={() => setSelected("profile")}>Meu perfil</button>
       <button type="button" className="ghost-button" aria-pressed={selected === "page"} onClick={() => setSelected("page")}>Minha página</button>

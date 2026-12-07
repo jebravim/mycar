@@ -60,6 +60,8 @@ export async function POST(request: Request) {
   }
   if (input?.action !== "publish") return communityError("Ação inválida.", 400);
   if (member.suspendedUntil) return communityError("Suas interações na Comunidade estão suspensas temporariamente.", 403);
+  const pageId = input.pageId ?? null;
+  if (pageId !== null && !isCommunityId(pageId)) return communityError("Página inválida.", 400);
   const { rows: [update] } = await dbQuery<{ title: string; body: string; brand: string; model: string; year: number; engine: string }>(
     `SELECT p.title,u.body,v.brand,v.model,v.year,v.engine FROM mycar_project_updates u
      JOIN mycar_projects p ON p.id=u.project_id LEFT JOIN vehicles v ON v.user_id=p.user_id
@@ -68,13 +70,15 @@ export async function POST(request: Request) {
   const vehicle = input.shareVehicle === true ? communityVehicle(update) : null;
   const error = insultError({ "o título do projeto": update.title, "a atualização": update.body, "os dados do veículo": vehicle });
   if (error) return error;
-  const { rows } = await dbQuery(`INSERT INTO community_posts (id,user_id,author_name,body,topic,vehicle,photo,project_id,project_update_id,project_title)
-    SELECT u.id,p.user_id,COALESCE(cp.name,$3),CASE WHEN u.body='' AND u.photo IS NULL THEN 'Atualização do projeto' ELSE u.body END,
-      'projetos',$4,u.photo,p.id,u.id,p.title FROM mycar_project_updates u JOIN mycar_projects p ON p.id=u.project_id
-    LEFT JOIN community_profiles cp ON cp.user_id=p.user_id WHERE u.id=$1 AND p.user_id=$2 AND p.title=$5
+  const { rows } = await dbQuery(`INSERT INTO community_posts (id,user_id,author_name,body,topic,vehicle,photo,project_id,project_update_id,project_title,page_id)
+    SELECT u.id,p.user_id,COALESCE(pg.name,cp.name,$3),CASE WHEN u.body='' AND u.photo IS NULL THEN 'Atualização do projeto' ELSE u.body END,
+      'projetos',$4,u.photo,p.id,u.id,p.title,pg.id FROM mycar_project_updates u JOIN mycar_projects p ON p.id=u.project_id
+    LEFT JOIN community_profiles cp ON cp.user_id=p.user_id
+    LEFT JOIN community_pages pg ON pg.id=$6 AND pg.owner_user_id=p.user_id
+    WHERE u.id=$1 AND p.user_id=$2 AND p.title=$5 AND ($6::uuid IS NULL OR pg.id IS NOT NULL)
     ON CONFLICT (id) DO UPDATE SET id=EXCLUDED.id
       WHERE community_posts.user_id=$2 AND community_posts.project_id=EXCLUDED.project_id AND community_posts.hidden_at IS NULL RETURNING id`,
-  [input.id, member.id, member.name, vehicle, update.title]);
+  [input.id, member.id, member.name, vehicle, update.title, pageId]);
   return rows[0] ? communityJson(rows[0], 201) : communityError("A publicação está indisponível. Recarregue o projeto.", 409);
 }
 

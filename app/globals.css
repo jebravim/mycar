@@ -562,6 +562,16 @@
 .garage-settings-content .settings-theme-toggle { margin-bottom: 0; }
 .garage-settings-content .account-settings { display: grid; margin-top: 0; }
 .garage-settings-content .account-settings button, .garage-settings-sign-out { text-align: left; }
+.settings-identity-switch { padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; overflow-wrap: anywhere; }
+.settings-identity-switch summary { cursor: pointer; }
+.settings-identity-switch small { display: block; color: var(--muted); margin-top: 3px; }
+.settings-identity-switch summary small { margin-left: 13px; }
+.settings-identity-options { display: grid; gap: 6px; margin-top: 10px; }
+.settings-identity-options button { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; text-align: left; }
+.settings-identity-options button[aria-pressed="true"] { border: 1px solid currentColor; }
+.settings-identity-options button span { min-width: 0; }
+.settings-identity-announcement { clip-path: inset(50%); overflow: hidden; position: absolute; width: 1px; height: 1px; }
+.community-publishing-as { margin: 0; color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
 .settings-theme-toggle {
   display: flex;
   align-items: center;

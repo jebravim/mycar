@@ -3,12 +3,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
 import { communityDiscussionUrl, maxCommunityPhotoBytes } from "@/lib/community";
+import type { PublishingIdentity } from "./community-identities";
 import { LocalizedError } from "./localized-error";
 
 type Update = { id: string; body: string; hasPhoto: boolean; createdAt: string; postId: string | null;
   partName: string | null; serviceTitle: string | null };
 type Diary = { project: { id: string; title: string } | null; updates: Update[]; next: string | null };
 type Option = { id: string; label: string };
+type DiaryProps = { vehicle: string | null; identity: PublishingIdentity; parts: Option[]; services: Option[] };
 const day = new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium", timeZone: "America/Sao_Paulo" });
 
 async function diaryRequest(query = "", init?: RequestInit) {
@@ -18,15 +20,15 @@ async function diaryRequest(query = "", init?: RequestInit) {
   return result;
 }
 
-export function ProjectDiary({ vehicle, parts, services }: { vehicle: string | null; parts: Option[]; services: Option[] }) {
+export function ProjectDiary(props: DiaryProps) {
   const [open, setOpen] = useState(false);
   return <details className="panel project-diary" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Diário de projeto</summary>
-    {open && <DiaryContent vehicle={vehicle} parts={parts} services={services}/>}
+    {open && <DiaryContent {...props}/>}
   </details>;
 }
 
-function DiaryContent({ vehicle, parts, services }: { vehicle: string | null; parts: Option[]; services: Option[] }) {
+function DiaryContent({ vehicle, identity, parts, services }: DiaryProps) {
   const [diary, setDiary] = useState<Diary>();
   const [editingTitle, setEditingTitle] = useState(false);
   const [title, setTitle] = useState("");
@@ -137,10 +139,14 @@ function DiaryContent({ vehicle, parts, services }: { vehicle: string | null; pa
           </div>
           {publishing === update.id && <div className="project-publish">
             <p>A Comunidade verá o nome do projeto, o relato e a foto que você adicionou.</p>
+            {identity.profile ? <p>Publicando como <strong>{identity.activePage?.name ?? identity.profile.name}</strong>.</p>
+              : identity.error ? <div className="community-head-actions" role="status"><LocalizedError message={identity.error}/>
+                <button type="button" className="ghost-button" onClick={identity.retry}>Tentar novamente</button>
+              </div> : <p role="status">Carregando perfil e página…</p>}
             {vehicle && <label><input type="checkbox" checked={shareVehicle} onChange={event => setShareVehicle(event.target.checked)}/>
               Mostrar modelo do carro</label>}
-            <button type="button" className="primary-button" disabled={busy} onClick={() => run(async () => {
-              await post({ action: "publish", id: update.id, shareVehicle });
+            <button type="button" className="primary-button" disabled={busy || !identity.profile} onClick={() => run(async () => {
+              await post({ action: "publish", id: update.id, shareVehicle, pageId: identity.activePage?.id ?? null });
               setDiary(await diaryRequest()); setPublishing(undefined);
             })}>Confirmar publicação</button>
           </div>}
