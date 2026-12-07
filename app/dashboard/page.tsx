@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, type CSSProperties, FormEvent, type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, type CSSProperties, FormEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AccountSettings } from "@/app/account-settings";
 import { LocalizedError } from "@/app/localized-error";
 import { useErrorLanguage } from "@/app/use-error-language";
@@ -15,6 +15,7 @@ import { PublishingIdentitySwitch, usePublishingIdentity } from "@/app/community
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkshopSheetDialog } from "@/app/workshop-sheet";
+import { DashboardFormDialog } from "./form-dialog";
 import { ProjectDiary } from "@/app/project-diary";
 import type { WorkshopSheet } from "@/lib/maintenance-history-pdf";
 import { summarizeServiceCosts, type ServicePart, type ServiceReceipt } from "@/lib/maintenance-details";
@@ -123,12 +124,39 @@ function focusDashboardDestination(id: string) {
   else destination.scrollIntoView({ block: id === "alertas-servicos" || id === "dados-veiculo" ? "start" : "center" });
 }
 
+function dashboardLocation(search: string, hash: string) {
+  const params = new URLSearchParams(search);
+  const requested = params.get("view");
+  const tab = requested === "alertas" ? "manutencoes" : requested === "inicio" ? "garagem"
+    : dashboardTabs.find(item => item.id === requested)?.id ?? defaultView;
+  const service = params.get("service");
+  const postId = params.get("post");
+  const commentId = params.get("comment");
+  const discussion = tab === "comunidade" && isCommunityId(postId)
+    ? { postId, ...(isCommunityId(commentId) ? { commentId } : {}) } : null;
+  const anchor = hash.slice(1);
+  const destination = discussion ? "" : tab === "manutencoes" && isCommunityId(service) ? `servico-${service}`
+    : tab === "manutencoes" && (requested === "alertas" || anchor === "alertas-servicos") ? "alertas-servicos"
+    : tab === "garagem" && ["dados-oleo", "dados-veiculo", "quilometragem-veiculo"].includes(anchor) ? anchor : "titulo-do-painel";
+  return { tab, discussion, destination };
+}
+
+function dashboardHref(tab: DashboardView, destination: string) {
+  const params = new URLSearchParams({ view: tab });
+  if (tab === "manutencoes" && destination.startsWith("servico-") && isCommunityId(destination.slice(8))) {
+    params.set("service", destination.slice(8));
+  }
+  const anchor = ["alertas-servicos", "dados-oleo", "dados-veiculo", "quilometragem-veiculo"].includes(destination) ? `#${destination}` : "";
+  return `/dashboard?${params}${anchor}`;
+}
+
 export default function DashboardPage() {
   const errorLanguage = useErrorLanguage();
   const [data,setData] = useState<DashboardData>(emptyData);
   const [view,setView] = useState<DashboardView>(defaultView);
+  const currentView = useRef<DashboardView>(defaultView);
   const pendingDestination = useRef("");
-  const communityScroll = useRef<number | null>(null);
+  const tabScroll = useRef<Partial<Record<DashboardView, number>>>({});
   const [communityVisited, setCommunityVisited] = useState(false);
   const [communityQuestion, setCommunityQuestion] = useState<CommunityQuestion | null>(null);
   const [communityDiscussion, setCommunityDiscussion] = useState<CommunityDiscussion | null>(null);
@@ -141,6 +169,7 @@ export default function DashboardPage() {
   const [savingCompletion, setSavingCompletion] = useState(false);
   const [editingMaintenance, setEditingMaintenance] = useState<Maintenance | null>(null);
   const [savingMaintenance, setSavingMaintenance] = useState(false);
+  const [formError, setFormError] = useState("");
   const [toast,setToast] = useState("");
   const [priceStatus, setPriceStatus] = useState<PriceLookup | null>(null);
   const [priceAttempt, setPriceAttempt] = useState(0);
@@ -184,25 +213,33 @@ export default function DashboardPage() {
   }
   useEffect(()=>{ reload(); },[]);
 
-  useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const requestedView = params.get("view");
-    const tab = requestedView === "inicio" ? "garagem" : dashboardTabs.find(item => item.id === requestedView)?.id;
-    const service = params.get("service");
-    const postId = params.get("post");
-    const commentId = params.get("comment");
-    if (requestedView === "alertas" || tab === "manutencoes") {
-      pendingDestination.current = service ? "servico-" + service : requestedView === "alertas" ? "alertas-servicos" : "titulo-do-painel";
-      setView("manutencoes");
-    } else if (tab) {
-      if (tab === "comunidade" && isCommunityId(postId)) {
-        setCommunityDiscussion({ postId, ...(isCommunityId(commentId) ? { commentId } : {}) });
-      } else {
-        pendingDestination.current = tab === "garagem" && location.hash === "#dados-oleo" ? "dados-oleo" : "titulo-do-painel";
-      }
-      setView(tab);
+  const switchView = useCallback((tab: DashboardView, destination: string) => {
+    if (currentView.current === tab && document.getElementById("titulo-do-painel")) {
+      if (destination) focusDashboardDestination(destination);
+      return;
     }
+    if (currentView.current !== tab) tabScroll.current[currentView.current] = window.scrollY;
+    currentView.current = tab;
+    pendingDestination.current = destination;
+    setView(tab);
   }, []);
+
+  useEffect(() => {
+    const previousRestoration = history.scrollRestoration;
+    history.scrollRestoration = "manual";
+    function syncLocation() {
+      if (location.pathname !== "/dashboard") return;
+      const { tab, discussion, destination } = dashboardLocation(location.search, location.hash);
+      if (tab === "comunidade") setCommunityDiscussion(discussion);
+      switchView(tab, destination);
+    }
+    syncLocation();
+    window.addEventListener("popstate", syncLocation);
+    return () => {
+      window.removeEventListener("popstate", syncLocation);
+      history.scrollRestoration = previousRestoration;
+    };
+  }, [switchView]);
 
   useEffect(() => {
     if (!loading && view === "comunidade") setCommunityVisited(true);
@@ -212,22 +249,18 @@ export default function DashboardPage() {
     if (loading || !pendingDestination.current) return;
     const destination = pendingDestination.current;
     pendingDestination.current = "";
-    if (view === "comunidade" && destination === "titulo-do-painel" && communityScroll.current !== null) {
+    const rememberedScroll = tabScroll.current[view];
+    if (destination === "titulo-do-painel" && rememberedScroll !== undefined) {
       document.getElementById(destination)?.focus({ preventScroll: true });
-      window.scrollTo({ top: communityScroll.current, behavior: "instant" });
+      window.scrollTo({ top: rememberedScroll, behavior: "instant" });
     } else {
       focusDashboardDestination(destination);
     }
   }, [view, loading]);
 
   function openView(tab: DashboardView, destination = "titulo-do-painel") {
-    if (view === tab) {
-      focusDashboardDestination(destination);
-      return;
-    }
-    if (view === "comunidade") communityScroll.current = window.scrollY;
-    pendingDestination.current = destination;
-    setView(tab);
+    if (currentView.current !== tab) history.pushState(null, "", dashboardHref(tab, destination));
+    switchView(tab, destination);
   }
 
   function askCommunity(source: CommunityQuestion["source"]) {
@@ -340,6 +373,7 @@ export default function DashboardPage() {
     const notes = motulOil
       ? `Opções do Guia Motul Brasil para ${motulOil.vehicle}. ${motulOil.products.map(product => product.name).join(" / ")}. ${motulOil.url}`
       : `Dados cadastrados para a troca. ${oil.details.join(" • ")}.`;
+    setFormError("");
     setEditingMaintenance(null);
     setMaintenanceForm({ ...newMaintenanceForm(), title: "Troca de óleo e filtro",
       date: oil.dueDate || fallback, mileage: oil.dueMileage ? String(oil.dueMileage) : "", notes });
@@ -384,6 +418,7 @@ export default function DashboardPage() {
     finally { setSavingVehicle(false); }
   }
   function openMaintenanceForm(item: Maintenance | null = null) {
+    setFormError("");
     setEditingMaintenance(item);
     setMaintenanceForm(item ? {
       title: item.title, date: item.date.slice(0, 10), mileage: item.mileage ? String(item.mileage) : "",
@@ -407,7 +442,8 @@ export default function DashboardPage() {
     event.preventDefault();
     if (savingMaintenance) return;
     const cost = maintenanceForm.cost.trim() ? parsePartPrice(maintenanceForm.cost, { allowZero: true }) : 0;
-    if (cost === null) { notifyError("Informe um custo válido em reais."); return; }
+    if (cost === null) { setFormError("Informe um custo válido em reais."); return; }
+    setFormError("");
     setSavingMaintenance(true);
     try {
       await api("/api/maintenance", { method: editingMaintenance ? "PATCH" : "POST", body: JSON.stringify({
@@ -416,11 +452,12 @@ export default function DashboardPage() {
       setModal(null);
       await reload();
       notify(editingMaintenance ? "Manutenção atualizada" : "Manutenção planejada");
-    } catch(error){ notifyError(error instanceof Error ? error.message : "Falha ao salvar"); }
+    } catch(error){ setFormError(error instanceof Error ? error.message : "Falha ao salvar"); }
     finally { setSavingMaintenance(false); }
   }
   async function toggleMaintenance(item:Maintenance) {
     if (!item.done || !item.completedDate) {
+      setFormError("");
       setCompletion({
         item,
         completedDate: item.completedDate ?? maintenanceDate(),
@@ -445,9 +482,10 @@ export default function DashboardPage() {
     if (!completion || savingCompletion) return;
     const paidCost = /^0+(?:[.,]0{1,2})?$/.test(completion.paidCost.trim()) ? 0 : parsePartPrice(completion.paidCost);
     if (paidCost === null || !completion.completedMileage.trim()) {
-      notifyError("Informe o valor pago e a quilometragem.");
+      setFormError("Informe o valor pago e a quilometragem.");
       return;
     }
+    setFormError("");
     setSavingCompletion(true);
     try {
       await api("/api/maintenance", { method: "PATCH", body: JSON.stringify({
@@ -459,7 +497,7 @@ export default function DashboardPage() {
       await reload();
       notify(completion.isOilChange ? "Troca de óleo registrada" : "Serviço concluído");
     } catch (error) {
-      notifyError(error instanceof Error ? error.message : "Não foi possível concluir o serviço.");
+      setFormError(error instanceof Error ? error.message : "Não foi possível concluir o serviço.");
     } finally {
       setSavingCompletion(false);
     }
@@ -469,6 +507,7 @@ export default function DashboardPage() {
     await api("/api/maintenance",{method:"DELETE",body:JSON.stringify({id})}); await reload(); notify("Manutenção excluída");
   }
   function openPartForm(part: Part | null = null) {
+    setFormError("");
     setEditingPart(part);
     partPhotoJob.current++;
     setPartPhoto(undefined);
@@ -514,13 +553,14 @@ export default function DashboardPage() {
     if (savingPart || partPhotoBusy || priceStatus?.kind === "checking") return;
     const price = parsePartPrice(partForm.price, { allowZero: true });
     if (price === null || !partForm.name.trim() || !partForm.store.trim()) {
-      setPriceStatus({ kind: "error", message: "Informe o nome da peça, o preço e o nome da loja ou da pessoa." });
+      setFormError("Informe o nome da peça, o preço e o nome da loja ou da pessoa.");
       return;
     }
     const hasLink = Boolean(partForm.url.trim());
     const priceSource = hasLink && partForm.priceSource === "automatic"
       && (!editingPart || partForm.url === editingPart.url || priceStatus?.kind === "found") ? "automatic" : "manual";
     const manualPhoto = partPhoto ? partPhoto.slice("data:image/jpeg;base64,".length) : partPhoto;
+    setFormError("");
     setSavingPart(true);
     try {
       if (editingPart) {
@@ -550,7 +590,7 @@ export default function DashboardPage() {
       }
       setModal(null);
     } catch(error){
-      setPriceStatus({ kind: "error", message: error instanceof Error ? error.message : "Falha ao salvar a peça." });
+      setFormError(error instanceof Error ? error.message : "Falha ao salvar a peça.");
     }
     finally { setSavingPart(false); }
   }
@@ -1045,12 +1085,9 @@ export default function DashboardPage() {
     </dialog>}
 
     {modal === "maintenance" && (
-      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingMaintenance) setModal(null); }}>
-        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="maintenance-title" onSubmit={saveMaintenance}>
-          <div className="modal-head">
-            <h2 id="maintenance-title">{editingMaintenance ? "Editar manutenção" : "Planejar manutenção"}</h2>
-            <button type="button" aria-label="Fechar" disabled={savingMaintenance} onClick={() => setModal(null)}>×</button>
-          </div>
+      <DashboardFormDialog title={editingMaintenance ? "Editar manutenção" : "Planejar manutenção"} values={maintenanceForm}
+        busy={savingMaintenance} error={formError} submitText={savingMaintenance ? "Salvando…" : "Salvar manutenção"}
+        onDismiss={() => setModal(null)} onSubmit={saveMaintenance}>
           <label>Serviço<input required placeholder="Ex.: Troca de óleo e revisão dos freios" value={maintenanceForm.title}
             onChange={event => setMaintenanceForm({ ...maintenanceForm, title: event.target.value })}/></label>
           <div className="form-grid">
@@ -1066,20 +1103,12 @@ export default function DashboardPage() {
           <ServicePartPicker
             parts={[...partsForServices.values(), ...(editingMaintenance ? linkedPartsFor(editingMaintenance).filter(part => !partsForServices.has(part.id)) : [])]}
             selected={maintenanceForm.partIds} onSelect={partIds => setMaintenanceForm(current => ({ ...current, partIds }))}/>
-          <div className="modal-actions">
-            <button type="button" className="ghost-button" disabled={savingMaintenance} onClick={() => setModal(null)}>Cancelar</button>
-            <button className="primary-button" disabled={savingMaintenance}>{savingMaintenance ? "Salvando…" : "Salvar manutenção"}</button>
-          </div>
-        </form>
-      </div>
+      </DashboardFormDialog>
     )}
 
-    {completion && <div className="modal-backdrop">
-      <form className="modal" role="dialog" aria-modal="true" aria-labelledby="completion-title" onSubmit={saveCompletion}>
-        <div className="modal-head">
-          <h2 id="completion-title">Registrar conclusão</h2>
-          <button type="button" aria-label="Fechar" disabled={savingCompletion} onClick={() => setCompletion(null)}>×</button>
-        </div>
+    {completion && <DashboardFormDialog title="Registrar conclusão" values={completion}
+      busy={savingCompletion} error={formError} submitText={savingCompletion ? "Registrando…" : "Concluir serviço"}
+      onDismiss={() => setCompletion(null)} onSubmit={saveCompletion}>
         <strong>{completion.item.title}</strong>
         <div className="form-grid">
           <label>Data do serviço<input type="date" required max={maintenanceDate()} value={completion.completedDate}
@@ -1094,29 +1123,13 @@ export default function DashboardPage() {
           Foi uma troca de óleo do motor</label>
         <ServicePartPicker completing parts={linkedPartsFor(completion.item)} selected={completion.usedPartIds}
           onSelect={usedPartIds => setCompletion({ ...completion, usedPartIds })}/>
-        <div className="modal-actions">
-          <button type="button" className="ghost-button" disabled={savingCompletion} onClick={() => setCompletion(null)}>Cancelar</button>
-          <button className="primary-button" disabled={savingCompletion}>{savingCompletion ? "Registrando…" : "Concluir serviço"}</button>
-        </div>
-      </form>
-    </div>}
+    </DashboardFormDialog>}
 
     {modal === "part" && (
-      <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !savingPart) setModal(null); }}>
-        <form className="modal" role="dialog" aria-modal="true" aria-labelledby="part-form-title" onSubmit={savePart}>
-          <div className="modal-head">
-            <h2 id="part-form-title">{editingPart ? "Editar peça" : "Salvar peça"}</h2>
-            <button type="button" aria-label="Fechar" disabled={savingPart} onClick={() => setModal(null)}>×</button>
-          </div>
-          <label>Nome da peça<input required maxLength={160} placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={event => setPartForm(current => ({ ...current, name: event.target.value }))}/></label>
-          <div className="form-grid">
-            <label>Preço<input required inputMode="decimal" placeholder="189,90" value={partForm.price}
-              onChange={event => setPartForm(current => ({ ...current, price: event.target.value, priceSource: "manual" }))}/></label>
-            <label>Loja ou pessoa<input required maxLength={100} placeholder="Ex.: Autopeças Silva ou João" value={partForm.store}
-              onChange={event => setPartForm(current => ({ ...current, store: event.target.value }))}/></label>
-          </div>
-          <label className="part-ownership"><input type="checkbox" checked={partForm.owned}
-            onChange={event => setPartForm(current => ({ ...current, owned: event.target.checked }))}/>Já tenho esta peça</label>
+      <DashboardFormDialog title={editingPart ? "Editar peça" : "Salvar peça"} values={[partForm, partPhoto !== undefined || partPhotoBusy]}
+        busy={savingPart} saveDisabled={partPhotoBusy || priceStatus?.kind === "checking"} error={formError}
+        submitText={savingPart ? "Salvando…" : editingPart ? "Salvar alterações" : "Salvar peça"}
+        onDismiss={() => setModal(null)} onSubmit={savePart}>
           <label>Link da peça (opcional)<input type="url" maxLength={2000} placeholder="https://loja.com/produto" value={partForm.url}
             onChange={event => {
               const url = event.target.value;
@@ -1130,6 +1143,17 @@ export default function DashboardPage() {
               setPriceStatus(null);
             }}/></label>
           {priceStatus && <p className={"lookup-status" + (priceStatus.kind === "found" ? " success" : "")} role="status">{priceStatus.kind === "error" ? <LocalizedError message={priceStatus.message} /> : priceStatus.message}</p>}
+          {/^https?:\/\//i.test(partForm.url.trim()) && <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking"}
+            onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>}
+          <label>Nome da peça<input required maxLength={160} placeholder="Ex.: Kit de pastilhas dianteiras" value={partForm.name} onChange={event => setPartForm(current => ({ ...current, name: event.target.value }))}/></label>
+          <div className="form-grid">
+            <label>Preço<input required inputMode="decimal" placeholder="189,90" value={partForm.price}
+              onChange={event => setPartForm(current => ({ ...current, price: event.target.value, priceSource: "manual" }))}/></label>
+            <label>Loja ou pessoa<input required maxLength={100} placeholder="Ex.: Autopeças Silva ou João" value={partForm.store}
+              onChange={event => setPartForm(current => ({ ...current, store: event.target.value }))}/></label>
+          </div>
+          <label className="part-ownership"><input type="checkbox" checked={partForm.owned}
+            onChange={event => setPartForm(current => ({ ...current, owned: event.target.checked }))}/>Já tenho esta peça</label>
           <fieldset className="part-photo-field">
             <legend>Foto da peça (opcional)</legend>
             {partPhotoPreview && <figure className="part-photo-preview">
@@ -1149,16 +1173,7 @@ export default function DashboardPage() {
             {partPhotoError && <p className="photo-status" role="alert"><LocalizedError message={partPhotoError} /></p>}
           </fieldset>
           <label>Observação<textarea rows={3} maxLength={500} value={partForm.notes} onChange={event => setPartForm(current => ({ ...current, notes: event.target.value }))}/></label>
-          {/^https?:\/\//i.test(partForm.url.trim()) && <button type="button" className="lookup-button" disabled={savingPart || priceStatus?.kind === "checking"}
-            onClick={() => setPriceAttempt(attempt => attempt + 1)}>Buscar dados da loja novamente</button>}
-          <div className="modal-actions">
-            <button type="button" className="ghost-button" disabled={savingPart} onClick={() => setModal(null)}>Cancelar</button>
-            <button className="primary-button" disabled={savingPart || partPhotoBusy || priceStatus?.kind === "checking"}>
-              {savingPart ? "Salvando…" : editingPart ? "Salvar alterações" : "Salvar peça"}
-            </button>
-          </div>
-        </form>
-      </div>
+      </DashboardFormDialog>
     )}
     {toast&&<div className="toast" role="status">{toast}</div>}
   </div>;

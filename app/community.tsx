@@ -68,7 +68,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const [discussionPost, setDiscussionPost] = useState<CommunityPost | null>(null);
   const [discussionError, setDiscussionError] = useState("");
   const discussionHeading = useRef<HTMLHeadingElement>(null);
-  const discussionTrigger = useRef<HTMLButtonElement | null>(null);
+  const discussionTrigger = useRef<HTMLElement | null>(null);
+  const discussionScroll = useRef<number | null>(null);
   const exploreDialog = useRef<HTMLDialogElement>(null);
   const exploreButton = useRef<HTMLButtonElement>(null);
   const [pageSettings, setPageSettings] = useState<"profile" | "page" | null>(createPageRequest ? "page" : null);
@@ -114,11 +115,25 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     }
   }
 
-  function closeDiscussion() {
+  function openDiscussion(target: CommunityDiscussion, trigger: HTMLElement | null) {
+    if (!discussion) {
+      discussionScroll.current = window.scrollY;
+      discussionTrigger.current = trigger;
+    }
+    setDiscussionPost(null);
+    setDiscussion(target);
+  }
+
+  function closeDiscussion(restorePosition = false) {
     setDiscussion(null);
     const trigger = discussionTrigger.current;
+    const scroll = discussionScroll.current;
     discussionTrigger.current = null;
-    if (trigger) requestAnimationFrame(() => trigger.focus());
+    discussionScroll.current = null;
+    if (restorePosition) requestAnimationFrame(() => {
+      (trigger?.isConnected ? trigger : exploreButton.current)?.focus({ preventScroll: true });
+      window.scrollTo({ top: scroll ?? 0, behavior: "instant" });
+    });
   }
 
   function resetFilters() {
@@ -182,7 +197,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   async function dismiss(postId: string, active: boolean) {
     if (!await changePreference({ kind: "dismiss", id: postId, active })) return;
     setDismissedPostId(active ? postId : "");
-    if (active && discussion?.postId === postId) closeDiscussion();
+    if (active && discussion?.postId === postId) closeDiscussion(true);
   }
 
   function projectActions(post: CommunityPost) {
@@ -204,7 +219,15 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   }, [searchText]);
 
   useEffect(() => {
+    discussionScroll.current = null;
+    discussionTrigger.current = null;
+    setDiscussion(initialDiscussion);
+  }, [initialDiscussion]);
+
+  useEffect(() => {
     if (!question) return;
+    discussionScroll.current = null;
+    discussionTrigger.current = null;
     setDiscussion(null);
     setComposerQuestion(question);
     setComposer(true);
@@ -355,11 +378,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
           Explorar{filtersActive && <span aria-hidden="true" className="community-filter-dot"/>}
         </button>
         <CommunityInbox active={active} openedId={discussion?.commentId} projects={preferences?.projects}
-          onOpenProject={openProject} onOpen={target => {
-            discussionTrigger.current = null;
-            setDiscussionPost(null);
-            setDiscussion(target);
-          }}/>
+          onOpenProject={openProject} onOpen={openDiscussion}/>
       </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
@@ -387,11 +406,11 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       }} />
     )}</div>}
     {composer && <div hidden={Boolean(discussion)}><CommunityComposer vehicle={vehicle} parts={parts} identity={identity}
-      question={composerQuestion} onPublished={published} onOpenAnswer={postId => { setDiscussionPost(null); setDiscussion({ postId }); }}/></div>}
+      question={composerQuestion} onPublished={published} onOpenAnswer={(postId, trigger) => openDiscussion({ postId }, trigger)}/></div>}
     {discussion && <section className="community-discussion" aria-labelledby="community-discussion">
       <div className="community-discussion-heading">
         <h2 id="community-discussion" ref={discussionHeading} tabIndex={-1}>Conversa</h2>
-        <button type="button" className="ghost-button" onClick={closeDiscussion}>Voltar ao feed</button>
+        <button type="button" className="ghost-button" onClick={() => closeDiscussion(true)}>Voltar ao feed</button>
       </div>
       {discussionError ? <p className="panel community-error" role="status"><LocalizedError message={discussionError} /></p>
         : !discussionPost ? <p role="status">Carregando conversa…</p>
@@ -402,7 +421,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
             onUpdate={changes => updatePost(discussionPost.id, changes)} onPartSaved={onPartSaved}
             onRemove={() => {
               setPage(current => ({ ...current, items: current.items.filter(item => item.id !== discussionPost.id) }));
-              setDiscussion(null);
+              closeDiscussion(true);
             }}/>}
     </section>}
     <dialog ref={exploreDialog} id="community-explore" className="community-sheet" aria-labelledby="community-explore-title">
@@ -450,9 +469,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
               {highlights.map(post => <li key={post.id}>
                 <button type="button" onClick={() => {
                   exploreDialog.current?.close();
-                  discussionTrigger.current = exploreButton.current;
-                  setDiscussionPost(null);
-                  setDiscussion({ postId: post.id });
+                openDiscussion({ postId: post.id }, exploreButton.current);
                 }}>
                   <small>{topicLabel(post.topic)}{post.matchesVehicle && " · Seu modelo"}</small>
                   <strong>{post.body.trim() || `Foto de ${post.author}`}</strong>
@@ -547,10 +564,12 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
 
 function CommunityInbox({ active, openedId, projects, onOpenProject, onOpen }: {
   active: boolean; openedId?: string; projects?: CommunityPreferences["projects"];
-  onOpenProject: (project: { id: string; title: string }) => void; onOpen: (discussion: CommunityDiscussion) => void;
+  onOpenProject: (project: { id: string; title: string }) => void;
+  onOpen: (discussion: CommunityDiscussion, trigger: HTMLButtonElement | null) => void;
 }) {
   const [inbox, setInbox] = useState<{ items: CommunityReplyNotice[]; unread: number }>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const activityButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -601,7 +620,7 @@ function CommunityInbox({ active, openedId, projects, onOpenProject, onOpen }: {
   const unread = (inbox?.unread ?? 0) + newProjects.reduce((total, project) => total + project.unread, 0);
 
   return <>
-    <button type="button" className="ghost-button" aria-haspopup="dialog" aria-controls="community-activity"
+    <button ref={activityButton} type="button" className="ghost-button" aria-haspopup="dialog" aria-controls="community-activity"
       aria-label={unread ? `Atividade, ${unread} ${unread === 1 ? "novo aviso" : "novos avisos"}` : undefined}
       onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
       Atividade{unread > 0 && <span className="community-activity-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
@@ -630,7 +649,7 @@ function CommunityInbox({ active, openedId, projects, onOpenProject, onOpen }: {
           {inbox.items.map(item => <li key={item.commentId}>
             <button type="button" className="community-notice" onClick={() => {
               dialog.current?.close();
-              onOpen({ postId: item.postId, commentId: item.commentId });
+              onOpen({ postId: item.postId, commentId: item.commentId }, activityButton.current);
             }}>
               <strong>{item.author} respondeu{item.read ? "" : " · Novo"}</strong>
               <span>{item.body}</span>
@@ -684,7 +703,7 @@ function CommunityFollowingList({ revision, busy, onUnfollow }: {
 }
 
 function CommunityComposer({ vehicle, parts, identity, question, onPublished, onOpenAnswer }: {
-  vehicle: string | null; parts: CommunityPartOption[]; identity: PublishingIdentity; onOpenAnswer: (id: string) => void;
+  vehicle: string | null; parts: CommunityPartOption[]; identity: PublishingIdentity; onOpenAnswer: (id: string, trigger: HTMLButtonElement) => void;
   question: CommunityQuestion | null; onPublished: () => void;
 }) {
   const [body, setBody] = useState("");
@@ -772,12 +791,12 @@ function CommunityComposer({ vehicle, parts, identity, question, onPublished, on
       </select>
     </label>}
     <label>{question ? "Qual é sua dúvida?" : "O que você quer compartilhar?"}
-      <textarea ref={bodyField} rows={4} maxLength={1500} placeholder={bodyPlaceholder} value={body}
+      <textarea id={question ? "comunidade-pergunta" : undefined} ref={bodyField} rows={4} maxLength={1500} placeholder={bodyPlaceholder} value={body}
         onChange={event => setBody(event.target.value)}/>
     </label>
     {suggestions.length > 0 && <aside className="community-related">
       <strong>Dúvidas parecidas já respondidas</strong>
-      {suggestions.map(post => <button type="button" className="ghost-button" key={post.id} onClick={() => onOpenAnswer(post.id)}>
+      {suggestions.map(post => <button type="button" className="ghost-button" key={post.id} onClick={event => onOpenAnswer(post.id, event.currentTarget)}>
         {post.body.trim().slice(0, 150) || "Ver resposta da comunidade"}
       </button>)}
     </aside>}
