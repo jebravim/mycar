@@ -38,6 +38,8 @@ export type CommunityPost = {
   saved: boolean;
   acceptedCommentId?: string | null;
   matchesVehicle?: boolean;
+  acceptedAnswer?: { author: string; body: string };
+  project?: { id: string; title: string; followed: boolean };
   recommendedPart?: CommunityPart | null;
   recommendedPartSaved?: boolean;
 };
@@ -46,10 +48,21 @@ export type CommunityPage<T> = { items: T[]; next: string | null };
 export type CommunityDiscussion = { postId: string; commentId?: string };
 export type CommunityQuestion = { source: "pecas" | "manutencao" };
 export type CommunityReplyNotice = { commentId: string; postId: string; author: string; body: string; createdAt: string; read: boolean };
+export type CommunityPreferences = {
+  models: { key: string; label: string }[];
+  projects: { id: string; title: string; unread: number }[];
+};
 export const maxCommunityPhotoBytes = 600_000;
 
 export function communitySearchWords(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+}
+
+export function communityQuestionSearch(value: string) {
+  const common = new Set(["alguem", "ajuda", "ajudar", "carro", "como", "deste", "duvida", "essa", "esse", "esta", "este",
+    "faco", "fazer", "para", "podem", "preciso", "quais", "qual", "sobre", "tenho", "voces"]);
+  return [...new Set(communitySearchWords(value.replace(/[^\p{L}\p{N}\s]/gu, " "))
+    .filter(word => (word.length >= 4 && !common.has(word)) || /^\d{4}$/.test(word)))].slice(0, 6);
 }
 
 export function communityInterests(values: unknown) {

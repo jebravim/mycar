@@ -13,6 +13,9 @@ import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
 import { ThemeToggle } from "@/app/theme-toggle";
+import { WorkshopSheetDialog } from "@/app/workshop-sheet";
+import { ProjectDiary } from "@/app/project-diary";
+import type { WorkshopSheet } from "@/lib/maintenance-history-pdf";
 import { summarizeServiceCosts, type ServicePart, type ServiceReceipt } from "@/lib/maintenance-details";
 import { communityVehicle, isCommunityId, type CommunityDiscussion, type CommunityQuestion } from "@/lib/community";
 import { MOTUL_GUIDE_URL, oilLookupKey, type MotulOilLookup, type OilLookupResponse } from "@/lib/oil-lookup";
@@ -155,6 +158,7 @@ export default function DashboardPage() {
   const photoJob = useRef(0);
   const originalPhoto = useRef("");
   const [savingVehicle, setSavingVehicle] = useState(false);
+  const [workshopSheet, setWorkshopSheet] = useState<WorkshopSheet | null>(null);
   const [communityVehicleLabel, setCommunityVehicleLabel] = useState<string | null>(null);
   const [reminderSettingsOpen, setReminderSettingsOpen] = useState(false);
   const [savingReminderSettings, setSavingReminderSettings] = useState(false);
@@ -752,6 +756,8 @@ export default function DashboardPage() {
             openView("pecas");
           }}/>
         </div>
+        <ProjectDiary vehicle={communityVehicleLabel} parts={data.parts.map(part => ({ id: part.id, label: part.name }))}
+          services={data.maintenance.map(service => ({ id: service.id, label: service.title }))}/>
         <div className="dashboard-columns">
           <section className="panel">
             <div className="section-head">
@@ -855,7 +861,13 @@ export default function DashboardPage() {
               {item.done ? <ServiceReceipts serviceId={item.id} receipts={item.receipts ?? []}
                 onAdded={receipt => updateReceipts(item.id, receipts => [...receipts, receipt])}
                 onRemoved={id => updateReceipts(item.id, receipts => receipts.filter(receipt => receipt.id !== id))}/>
-                : <button className="ghost-button" type="button" onClick={() => openMaintenanceForm(item)}>Editar manutenção</button>}
+                : <div className="community-head-actions">
+                  <button className="ghost-button" type="button" onClick={() => openMaintenanceForm(item)}>Editar manutenção</button>
+                  <button className="ghost-button" type="button" onClick={() => setWorkshopSheet({
+                    title: item.title, vehicle: communityVehicleLabel ?? undefined, date: item.date,
+                    mileage: item.mileage, estimate: item.cost > 0 ? item.cost : undefined, notes: item.notes, parts: linkedParts,
+                  })}>Ficha para oficina</button>
+                </div>}
             </div>
           </article>;
           }) : <Empty icon="⌁" title="Nada por aqui ainda" text="Crie sua primeira manutenção planejada."/>}
@@ -1004,6 +1016,8 @@ export default function DashboardPage() {
     </main>
 
     <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView} mobile/>
+
+    {workshopSheet && <WorkshopSheetDialog sheet={workshopSheet} onClose={() => setWorkshopSheet(null)}/>}
 
     {view === "garagem" && <dialog ref={settingsDialog} id="garage-settings-dialog" className="garage-settings-dialog"
       aria-labelledby="garage-settings-title">

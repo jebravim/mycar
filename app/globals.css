@@ -330,6 +330,30 @@
 .garage-vehicle-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 21px; }
 .garage-vehicle-actions .primary-button { margin-top: 0; }
 .garage-vehicle-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+.workshop-sheet fieldset { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.workshop-sheet legend { font-weight: 750; }
+.workshop-sheet fieldset label { display: flex; align-items: center; gap: 9px; min-height: 36px; }
+.project-diary { margin-bottom: 16px; }
+.project-diary summary, .community-models summary { cursor: pointer; font-weight: 800; }
+.project-diary-content, .project-updates, .project-publish, .community-models[open], .community-project-notices, .community-related { display: grid; gap: 12px; }
+.project-diary-content { margin-top: 15px; }
+.project-diary-content h3, .community-project-link p, .community-related p { margin: 0; overflow-wrap: anywhere; }
+.project-updates { list-style: none; margin: 0; padding: 0; }
+.project-updates li { display: grid; gap: 7px; border-top: 1px solid var(--line); padding-top: 12px; min-width: 0; }
+.project-updates li p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.project-updates time, .project-updates small { color: var(--muted); }
+.project-updates a { display: inline-flex; align-items: center; text-decoration: none; }
+.project-publish label { display: flex; gap: 8px; align-items: center; }
+.community-models { padding-block: 12px; }
+.community-recommendation-note { margin: 0; color: var(--muted); font-size: .86rem; }
+.community-model-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.community-model-form label { flex: 1 1 180px; display: grid; gap: 5px; font-size: .86rem; }
+.community-model-form input { min-width: 0; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--surface); color: var(--ink); }
+.community-project-link button, .community-related button { text-align: left; overflow-wrap: anywhere; }
+.community-accepted-preview { margin: 0; padding: 12px; border-left: 3px solid var(--lime); border-radius: 8px;
+  background: var(--soft); overflow-wrap: anywhere; }
+.community-accepted-preview p { margin: 5px 0 0; white-space: pre-wrap; }
 .community-discussion-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .community-discussion-heading h2 { margin: 0; scroll-margin-top: 20px; }
 .community-search { display: grid; gap: 5px; color: var(--muted); font-size: .85rem; font-weight: 750; }

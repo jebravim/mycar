@@ -41,9 +41,9 @@ function wrap(text: string, font: PDFFont, size: number) {
   });
 }
 
-export async function maintenanceHistoryPdf(vehicle: string, rows: MaintenanceHistoryRow[]) {
+async function maintenanceDocument(title: string) {
   const doc = await PDFDocument.create();
-  doc.setTitle("Histórico de manutenções | MyCar");
+  doc.setTitle(`${title} | MyCar`);
   doc.setCreator("MyCar");
   const normal = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -55,7 +55,7 @@ export async function maintenanceHistoryPdf(vehicle: string, rows: MaintenanceHi
       if (y < 67) {
         page = doc.addPage([pageWidth, pageHeight]);
         y = pageHeight - margin;
-        page.drawText("MyCar · Histórico de manutenções", { x: margin, y, size: 11, font: bold, color: green });
+        page.drawText(`MyCar · ${title}`, { x: margin, y, size: 11, font: bold, color: green });
         y -= 29;
       }
       page.drawText(part, { x: margin, y, size, font, color });
@@ -65,15 +65,28 @@ export async function maintenanceHistoryPdf(vehicle: string, rows: MaintenanceHi
 
   line("MyCar", bold, 12, green);
   y -= 9;
-  line("Histórico de manutenções", bold, 24);
+  line(title, bold, 24);
+
+  return { line, normal, bold, space: (height: number) => { y -= height; },
+    keepTogether: (height: number) => { if (y < height) y = 0; }, async save() {
+      doc.getPages().forEach((current, index) => {
+        current.drawLine({ start: { x: margin, y: 45 }, end: { x: pageWidth - margin, y: 45 }, thickness: .6, color: rgb(.84, .88, .84) });
+        current.drawText(`MyCar  ·  ${index + 1}/${doc.getPageCount()}`, { x: margin, y: 29, size: 9, font: normal, color: muted });
+      });
+      return doc.save();
+    } };
+}
+
+export async function maintenanceHistoryPdf(vehicle: string, rows: MaintenanceHistoryRow[]) {
+  const { line, normal, bold, space, keepTogether, save } = await maintenanceDocument("Histórico de manutenções");
   if (vehicle) line(vehicle, normal, 12, muted);
   const totalCents = rows.reduce((total, row) => total + Math.round((row.cost ?? 0) * 100), 0);
   line(`${rows.length} ${rows.length === 1 ? "serviço concluído" : "serviços concluídos"} · Total pago registrado ${currency.format(totalCents / 100)}`, normal, 11, green);
-  y -= 20;
+  space(20);
   if (!rows.length) line("Nenhum serviço concluído no histórico.", normal, 11, muted);
 
   for (const row of rows) {
-    if (y < 132) y = 0;
+    keepTogether(132);
     line(row.title, bold, 14);
     const date = row.date ? row.date.split("-").reverse().join("/") : "Data de conclusão não informada";
     const mileage = row.mileage === null ? "" : odometer.format(row.mileage) + " km";
@@ -82,12 +95,37 @@ export async function maintenanceHistoryPdf(vehicle: string, rows: MaintenanceHi
     if (row.usedParts.length) line("Peças usadas · " + row.usedParts.join(", "));
     if (row.notes) line(row.notes);
     if (row.receipts.length) line("Comprovantes no MyCar · " + row.receipts.join(", "), normal, 10, muted);
-    y -= 18;
+    space(18);
   }
 
-  doc.getPages().forEach((current, index) => {
-    current.drawLine({ start: { x: margin, y: 45 }, end: { x: pageWidth - margin, y: 45 }, thickness: .6, color: rgb(.84, .88, .84) });
-    current.drawText(`MyCar  ·  ${index + 1}/${doc.getPageCount()}`, { x: margin, y: 29, size: 9, font: normal, color: muted });
-  });
-  return doc.save();
+  return save();
+}
+
+export type WorkshopSheet = {
+  title: string; vehicle?: string; date?: string; mileage?: number; estimate?: number; notes?: string;
+  parts?: { name: string; owned: boolean }[];
+};
+
+export async function workshopSheetPdf(sheet: WorkshopSheet) {
+  const { line, normal, bold, space, keepTogether, save } = await maintenanceDocument("Ficha para oficina");
+  line(sheet.title, bold, 16);
+  if (sheet.vehicle) line(sheet.vehicle, normal, 12, muted);
+  if (sheet.date) line(`Data prevista · ${sheet.date.split("-").reverse().join("/")}`);
+  if (sheet.mileage) line(`Quilometragem prevista · ${odometer.format(sheet.mileage)} km`);
+  if (sheet.estimate !== undefined) line(`Estimativa registrada · ${currency.format(sheet.estimate)}`, normal, 11, green);
+  if (sheet.notes) {
+    space(12);
+    keepTogether(110);
+    line("O que precisa ser feito", bold, 13);
+    line(sheet.notes);
+  }
+  for (const [title, owned] of [["Peças que vou levar", true], ["Peças que faltam", false]] as const) {
+    const parts = sheet.parts?.filter(part => part.owned === owned) ?? [];
+    if (!parts.length) continue;
+    space(12);
+    keepTogether(110);
+    line(title, bold, 13);
+    for (const part of parts) line(`• ${part.name}`);
+  }
+  return save();
 }

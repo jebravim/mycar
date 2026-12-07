@@ -6,7 +6,7 @@ import { CommunityModerationStatus, ReportContent } from "@/app/community-modera
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { preparePhotoAsJpeg } from "@/lib/car-photo";
-import { communityDiscussionUrl, communityInterests, communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage,
+import { communityDiscussionUrl, communityInterests, communityQuestionSearch, communityTopics, maxCommunityPhotoBytes, type CommunityAuthorPage, type CommunityComment, type CommunityFollow, type CommunityPage, type CommunityPreferences,
   type CommunityPost, type CommunityTopic, type CommunityPartOption, type ReactionKind,
   type CommunityDiscussion, type CommunityQuestion, type CommunityReplyNotice } from "@/lib/community";
 import { PushControls } from "./push-controls";
@@ -19,7 +19,7 @@ const partCurrency = new Intl.NumberFormat("pt-BR", { style: "currency", currenc
 const topicLabel = (id: CommunityTopic) => communityTopics.find(topic => topic.id === id)?.label ?? "Geral";
 const feedTabs = [
   { id: "recommended", label: "Para você" }, { id: "recent", label: "Recentes" },
-  { id: "following", label: "Seguindo" }, { id: "saved", label: "Salvas" },
+  { id: "following", label: "Seguindo" }, { id: "saved", label: "Salvas" }, { id: "solved", label: "Resolvidas" },
 ] as const;
 
 async function communityApi<T>(path = "", options?: RequestInit): Promise<T> {
@@ -82,16 +82,25 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const [moreBusy, setMoreBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [preferences, setPreferences] = useState<CommunityPreferences>();
+  const [preferenceError, setPreferenceError] = useState("");
+  const [preferenceBusy, setPreferenceBusy] = useState(false);
+  const [modelDraft, setModelDraft] = useState("");
+  const [modelFilter, setModelFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState<{ id: string; title: string }>();
+  const [dismissedPostId, setDismissedPostId] = useState("");
+  const preferenceSequence = useRef(0);
   const requestVersion = useRef(0);
   const moreRequest = useRef<AbortController | null>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   const recommendationVehicle = feed === "recommended" ? vehicle : null;
   const params = new URLSearchParams({
     ...(topic ? { topic } : {}), ...(feed === "recent" ? {} : { [feed]: "1" }), ...(search ? { q: search } : {}),
+    ...(modelFilter ? { model: modelFilter } : {}), ...(projectFilter ? { project: projectFilter.id } : {}),
   });
   if (feed === "recommended") interests.forEach(interest => params.append("interest", interest));
   const query = params.toString();
-  const showDiscovery = feed === "recommended" && !topic && !search && !searchText.trim();
+  const showDiscovery = feed === "recommended" && !topic && !search && !searchText.trim() && !modelFilter && !projectFilter;
   const highlights = showDiscovery && !loading ? page.items.slice(0, 3) : [];
   const model = vehicle?.split(" · ")[0];
   const hasModelHighlights = highlights.some(post => post.matchesVehicle);
@@ -109,6 +118,73 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     const trigger = discussionTrigger.current;
     discussionTrigger.current = null;
     if (trigger) requestAnimationFrame(() => trigger.focus());
+  }
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    function refresh() {
+      if (document.hidden) return;
+      const sequence = preferenceSequence.current;
+      communityApi<CommunityPreferences>("/preferences", { signal: controller.signal })
+        .then(result => {
+          if (!controller.signal.aborted && sequence === preferenceSequence.current) {
+            setPreferences(result);
+            setPreferenceError("");
+          }
+        })
+        .catch(failure => { if (!controller.signal.aborted && sequence === preferenceSequence.current) setPreferenceError(errorText(failure)); });
+    }
+    refresh();
+    const timer = window.setInterval(refresh, 45_000);
+    window.addEventListener("focus", refresh);
+    return () => { controller.abort(); window.clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, [active]);
+
+  async function changePreference(input: object, refreshFeed = true) {
+    if (preferenceBusy) return false;
+    preferenceSequence.current++;
+    setPreferenceBusy(true);
+    setPreferenceError("");
+    try {
+      const result = await communityApi<CommunityPreferences | { ok: boolean }>("/preferences", { method: "POST", body: JSON.stringify(input) });
+      if ("models" in result) setPreferences(result);
+      if (refreshFeed) setRevision(value => value + 1);
+      return true;
+    } catch (failure) {
+      setPreferenceError(errorText(failure));
+      return false;
+    } finally {
+      preferenceSequence.current++;
+      setPreferenceBusy(false);
+    }
+  }
+
+  function openProject(project: { id: string; title: string }) {
+    closeDiscussion();
+    setFeed("recent"); setProjectFilter(project); setModelFilter(""); setTopic(""); setSearch(""); setSearchText("");
+    if (preferences?.projects.some(item => item.id === project.id && item.unread > 0)) {
+      void changePreference({ kind: "project-seen", id: project.id }, false);
+    }
+    requestAnimationFrame(() => document.getElementById("community-project-feed")?.focus());
+  }
+
+  async function dismiss(postId: string, active: boolean) {
+    if (!await changePreference({ kind: "dismiss", id: postId, active })) return;
+    setDismissedPostId(active ? postId : "");
+    if (active && discussion?.postId === postId) closeDiscussion();
+  }
+
+  function projectActions(post: CommunityPost) {
+    const project = post.project;
+    const followed = project ? preferences?.projects.some(item => item.id === project.id) ?? project.followed : false;
+    return {
+      projectFollowed: followed,
+      onOpenProject: project ? () => openProject(project) : undefined,
+      onFollowProject: project ? () => changePreference({ kind: "project", id: project.id, active: !followed }) : undefined,
+      onDismiss: feed === "recommended" && !post.own ? () => dismiss(post.id, true) : undefined,
+      preferenceBusy,
+    };
   }
 
   useEffect(() => {
@@ -252,6 +328,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     setComposerQuestion(null);
     setNotice("Publicação compartilhada com a comunidade.");
     setFeed("recent");
+    setProjectFilter(undefined);
+    setModelFilter("");
     setTopic("");
     setSearchText("");
     setSearch("");
@@ -265,12 +343,16 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         <button type="button" className="ghost-button" aria-expanded={pageSettings}
           onClick={() => { setNotice(""); setPageSettings(value => !value); }}>Perfil e página</button>
         <button type="button" className="primary-button" aria-expanded={composer}
-          onClick={() => { setNotice(""); setComposerQuestion(null); setComposer(value => !value); }}>
+          onClick={() => { setNotice(""); setComposerQuestion(null); if (!composer) closeDiscussion(); setComposer(value => !value); }}>
           {composer ? "Fechar publicação" : "+ Publicar"}
         </button>
       </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
+    {preferenceError && <p role="status" className="community-error"><LocalizedError message={preferenceError}/></p>}
+    {dismissedPostId && <div className="community-head-actions" role="status">Publicação ocultada do Para você.
+      <button type="button" className="ghost-button" disabled={preferenceBusy} onClick={() => dismiss(dismissedPostId, false)}>Desfazer</button>
+    </div>}
     <CommunityModerationStatus active={active} />
     <CommunityInbox active={active} openedId={discussion?.commentId} onOpen={target => {
       discussionTrigger.current = null;
@@ -292,8 +374,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         setRevision(value => value + 1);
       }} />
     ))}
-    {composer && <CommunityComposer vehicle={vehicle} parts={parts} authorPage={myPage} authorProfile={myProfile}
-      question={composerQuestion} onPublished={published}/>}
+    {composer && <div hidden={Boolean(discussion)}><CommunityComposer vehicle={vehicle} parts={parts} authorPage={myPage} authorProfile={myProfile}
+      question={composerQuestion} onPublished={published} onOpenAnswer={postId => { setDiscussionPost(null); setDiscussion({ postId }); }}/></div>}
     {discussion && <section className="community-discussion" aria-labelledby="community-discussion">
       <div className="community-discussion-heading">
         <h2 id="community-discussion" ref={discussionHeading} tabIndex={-1}>Conversa</h2>
@@ -302,6 +384,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       {discussionError ? <p className="panel community-error" role="status"><LocalizedError message={discussionError} /></p>
         : !discussionPost ? <p role="status">Carregando conversa…</p>
         : <CommunityCard key={discussionPost.id + (discussion.commentId ?? "")} post={discussionPost} openComments
+            {...projectActions(discussionPost)}
             focusedComment={discussion.commentId} followBusy={followBusy || moreBusy}
             onFollow={() => changeFollow(discussionPost.followId, discussionPost)}
             onUpdate={changes => updatePost(discussionPost.id, changes)} onPartSaved={onPartSaved}
@@ -311,6 +394,11 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
             }}/>}
     </section>}
     <div className="community-feed-content" hidden={Boolean(discussion)}>
+    {preferences?.projects.some(project => project.unread > 0) && <div className="panel community-project-notices" aria-label="Novidades dos projetos">
+      <strong>Novidades dos projetos</strong>
+      {preferences.projects.filter(project => project.unread > 0).map(project => <button key={project.id} type="button" className="ghost-button"
+        onClick={() => openProject(project)}>{project.title} · {project.unread} {project.unread === 1 ? "atualização" : "atualizações"}</button>)}
+    </div>}
     {showDiscovery && <section className="panel community-discovery" aria-labelledby="community-discovery-heading">
       <div className="community-discovery-heading">
         <div>
@@ -341,6 +429,31 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         </li>)}
       </ul>}
     </section>}
+    <details className="panel community-models">
+      <summary>Modelos que acompanho{Boolean(preferences?.models.length) && ` (${preferences?.models.length})`}</summary>
+      <p className="community-recommendation-note">O Para você usa os modelos e projetos que você acompanha, curtidas, itens salvos e o que você marca como sem interesse.</p>
+      <form className="community-model-form" onSubmit={async event => {
+        event.preventDefault();
+        if (await changePreference({ kind: "model", label: modelDraft, active: true })) setModelDraft("");
+      }}>
+        <label>Marca e modelo<input value={modelDraft} onChange={event => setModelDraft(event.target.value)} maxLength={110} placeholder="Ex.: Honda Civic" required/></label>
+        <button className="primary-button" disabled={preferenceBusy || modelDraft.trim().length < 2}>Acompanhar modelo</button>
+      </form>
+      {preferences?.models.map(item => <div className="community-head-actions" key={item.key}>
+        <button type="button" className="ghost-button" onClick={() => { setProjectFilter(undefined); setModelFilter(item.label); setSearchText(""); setSearch(""); setTopic(""); }}>
+          Ver publicações de {item.label}
+        </button>
+        <button type="button" className="ghost-button" aria-label={`Deixar de acompanhar ${item.label}`} disabled={preferenceBusy}
+          onClick={() => changePreference({ kind: "model", label: item.label, active: false })}>Remover</button>
+      </div>)}
+    </details>
+    {projectFilter && <div className="community-head-actions">
+      <h2 id="community-project-feed" tabIndex={-1}>{projectFilter.title}</h2>
+      <button type="button" className="ghost-button" onClick={() => setProjectFilter(undefined)}>Ver feed completo</button>
+    </div>}
+    {modelFilter && <div className="community-head-actions"><strong>Modelo · {modelFilter}</strong>
+      <button type="button" className="ghost-button" onClick={() => setModelFilter("")}>Limpar modelo</button>
+    </div>}
     <label className="community-search">Buscar na comunidade
       <input type="search" maxLength={100} placeholder="Modelo, peça ou assunto" value={searchText}
         onChange={event => setSearchText(event.target.value)}/>
@@ -348,13 +461,23 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     <div className="community-filters">
       <div className="community-switch" role="group" aria-label="Publicações">
         {feedTabs.map(tab => <button key={tab.id} type="button" aria-pressed={feed === tab.id}
-          onClick={() => setFeed(tab.id)}>{tab.label}</button>)}
+          onClick={() => { setFeed(tab.id); setProjectFilter(undefined); }}>{tab.label}</button>)}
       </div>
       <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic | "")}>
         <option value="">Todos os assuntos</option>
         {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
       </select></label>
     </div>
+    {feed === "solved" && <form className="community-model-form" onSubmit={event => {
+      event.preventDefault();
+      setModelFilter(String(new FormData(event.currentTarget).get("model") ?? "").trim());
+    }}>
+      <label>Filtrar dúvidas por modelo<input name="model" maxLength={110} placeholder="Ex.: Audi A3"/></label>
+      <button className="ghost-button">Aplicar filtro</button>
+    </form>}
+    {feed === "following" && preferences?.projects.length ? <div className="community-head-actions" aria-label="Projetos acompanhados">
+      {preferences.projects.map(project => <button key={project.id} type="button" className="ghost-button" onClick={() => openProject(project)}>{project.title}</button>)}
+    </div> : null}
     {feed === "following" && <div className="community-follow-settings">
       <button type="button" className="ghost-button" aria-expanded={showFollowing}
         onClick={() => setShowFollowing(value => !value)}>{showFollowing ? "Fechar lista" : "Gerenciar quem sigo"}</button>
@@ -366,15 +489,17 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       <button type="button" className="ghost-button" onClick={() => page.next ? showMore() : setRevision(value => value + 1)}>Tentar novamente</button>
     </p>}
     {!loading && !error && page.items.length === 0 && <div className="panel community-empty">
-      <strong>{search ? "Nenhuma publicação encontrada" : feed === "saved" ? "Nenhuma publicação salva"
+      <strong>{feed === "solved" ? "Nenhuma dúvida resolvida encontrada" : search || modelFilter ? "Nenhuma publicação encontrada" : feed === "saved" ? "Nenhuma publicação salva"
         : feed === "following" ? "Nenhuma publicação de quem você segue"
         : topic ? "Nenhuma publicação neste assunto" : "Ainda não há publicações"}</strong>
-      <p>{search ? "Tente outro termo ou altere os filtros." : feed === "saved" ? "As publicações que você salvar aparecem aqui."
+      <p>{feed === "solved" ? "Tente outro termo ou modelo. As dúvidas aparecem aqui quando o autor destaca uma resposta útil."
+        : search || modelFilter ? "Tente outro termo ou altere os filtros." : feed === "saved" ? "As publicações que você salvar aparecem aqui."
         : feed === "following" ? (topic ? "Escolha outro assunto para ver mais publicações." : "Encontre pessoas e páginas em Para você e toque em Seguir.")
         : topic ? "Escolha outro assunto ou publique para começar." : "Compartilhe algo sobre carros para começar a conversa."}</p>
     </div>}
     <div className="community-posts">
       {page.items.slice(highlights.length).map(post => <CommunityCard key={post.id} post={post}
+        {...projectActions(post)}
         followBusy={followBusy || moreBusy} onFollow={() => changeFollow(post.followId, post)}
         onUpdate={changes => updatePost(post.id, changes)}
         onPartSaved={onPartSaved}
@@ -502,9 +627,9 @@ function CommunityFollowingList({ revision, busy, onUnfollow }: {
   </section>;
 }
 
-function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question, onPublished }: {
+function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question, onPublished, onOpenAnswer }: {
   vehicle: string | null; parts: CommunityPartOption[]; authorPage: CommunityAuthorPage | null | undefined;
-  authorProfile?: CommunityProfile;
+  authorProfile?: CommunityProfile; onOpenAnswer: (id: string) => void;
   question: CommunityQuestion | null; onPublished: () => void;
 }) {
   const [body, setBody] = useState("");
@@ -517,12 +642,26 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
   const [loadingPhoto, setLoadingPhoto] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [error, setError] = useState("");
+  const [suggestions, setSuggestions] = useState<CommunityPost[]>([]);
   const draftId = useRef<string | null>(null);
   const bodyField = useRef<HTMLTextAreaElement>(null);
   const recommendedPart = parts.find(part => part.id === recommendedPartId);
   const canPublish = Boolean(photo || body.trim());
   const bodyPlaceholder = question?.source === "pecas" ? "Ex.: Qual pastilha de freio serve no meu carro?"
     : question ? "Ex.: O que pode causar barulho ao frear?" : "Escreva sobre qualquer assunto de carros…";
+  const questionSearch = question || topic === "duvidas" ? communityQuestionSearch(body).join(" ") : "";
+
+  useEffect(() => {
+    setSuggestions([]);
+    if (!questionSearch || questionSearch.length < 8) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ related: "1", q: questionSearch.slice(0, 100) });
+      communityApi<CommunityPage<CommunityPost>>("?" + params, { signal: controller.signal })
+        .then(result => { if (!controller.signal.aborted) setSuggestions(result.items); }).catch(() => {});
+    }, 500);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [questionSearch]);
 
   useEffect(() => {
     if (!question) return;
@@ -575,6 +714,12 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
       <textarea ref={bodyField} rows={4} maxLength={1500} placeholder={bodyPlaceholder} value={body}
         onChange={event => setBody(event.target.value)}/>
     </label>
+    {suggestions.length > 0 && <aside className="community-related">
+      <strong>Dúvidas parecidas já respondidas</strong>
+      {suggestions.map(post => <button type="button" className="ghost-button" key={post.id} onClick={() => onOpenAnswer(post.id)}>
+        {post.body.trim().slice(0, 150) || "Ver resposta da comunidade"}
+      </button>)}
+    </aside>}
     <div className={question ? undefined : "form-grid"}>
       {!question && <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic)}>
         {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -611,10 +756,13 @@ function CommunityComposer({ vehicle, parts, authorPage, authorProfile, question
   </form>;
 }
 
-function CommunityCard({ post, openComments, focusedComment, followBusy, onFollow, onUpdate, onPartSaved, onRemove }: {
+function CommunityCard({ post, openComments, focusedComment, followBusy, onFollow, onUpdate, onPartSaved, onRemove,
+  projectFollowed, onOpenProject, onFollowProject, onDismiss, preferenceBusy }: {
   post: CommunityPost; followBusy: boolean; onFollow: () => Promise<void>;
   openComments?: boolean; focusedComment?: string;
   onUpdate: (changes: Partial<CommunityPost>) => void; onPartSaved: () => void; onRemove: () => void;
+  projectFollowed: boolean; onOpenProject?: () => void; onFollowProject?: () => Promise<boolean>;
+  onDismiss?: () => void; preferenceBusy: boolean;
 }) {
   const [showComments, setShowComments] = useState(Boolean(openComments));
   const [busy, setBusy] = useState(false);
@@ -715,8 +863,17 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
           disabled={followBusy} onClick={toggleFollow}>{post.followId ? "Seguindo" : "Seguir"}</button>}
       </div>
     </header>
+    {post.project && <div className="community-head-actions community-project-link">
+      <button type="button" className="ghost-button" onClick={onOpenProject}>{post.project.title} · Ver atualizações</button>
+      {!post.own && <button type="button" className="ghost-button" aria-pressed={projectFollowed} disabled={preferenceBusy}
+        onClick={onFollowProject}>{projectFollowed ? "Acompanhando projeto" : "Acompanhar projeto"}</button>}
+    </div>}
     {post.vehicle && <p className="community-car">{post.vehicle}</p>}
     {post.body && <p className="community-body">{post.body}</p>}
+    {post.acceptedAnswer && <blockquote className="community-accepted-preview">
+      <strong>Resposta destacada · {post.acceptedAnswer.author}</strong>
+      <p>{post.acceptedAnswer.body}</p>
+    </blockquote>}
     {post.hasPhoto && <img className="community-post-photo" loading="lazy" decoding="async" alt="Foto da publicação"
       src={`/api/community/photo?id=${post.id}`}/>}
     {post.link && <a className="community-link" href={post.link} target="_blank" rel="nofollow ugc noopener noreferrer">{linkName(post.link)} ↗</a>}
@@ -741,6 +898,7 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
       <button type="button" aria-expanded={Boolean(shareUrl)} aria-controls={shareOptionsId} onClick={toggleShare}>Compartilhar</button>
       {post.own && <button type="button" className="community-delete" disabled={busy} onClick={remove}>Excluir</button>}
       {!post.own && <ReportContent type="post" id={post.id} />}
+      {onDismiss && <button type="button" disabled={preferenceBusy} onClick={onDismiss}>Não tenho interesse</button>}
     </div>
     <div id={shareOptionsId} className="community-share-options" hidden={!shareUrl}>
       {shareUrl && <>

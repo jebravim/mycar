@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { communityDiscussionUrl, communityInterests, communityLink, communitySearchWords, communityVehicle, isCommunityTopic } from "../lib/community.ts";
+import { communityDiscussionUrl, communityInterests, communityLink, communityQuestionSearch, communitySearchWords, communityVehicle, isCommunityTopic } from "../lib/community.ts";
 import { legalDestination } from "../lib/privacy.ts";
 import { inferCommunityQuestionTopic } from "../lib/community-question-topic.ts";
 
@@ -36,6 +36,12 @@ test("o link compartilhado pode passar pelo login e pelo aceite até a publicaç
 test("as preferências aceitam apenas assuntos conhecidos sem duplicatas", () => {
   assert.deepEqual(communityInterests(["projetos", "lixo", "pecas", "projetos"]), ["pecas", "projetos"]);
   assert.deepEqual(communityInterests("projetos"), []);
+});
+
+test("a busca por dúvidas resolvidas usa termos distintos e preserva o ano do carro", () => {
+  assert.deepEqual(communityQuestionSearch("Qual pastilha serve para o Civic 2018? Pastilha e disco."),
+    ["pastilha", "serve", "civic", "2018", "disco"]);
+  assert.deepEqual(communityQuestionSearch("Como eu faço? Vocês podem ajudar?"), []);
 });
 
 test("identifica o assunto da dúvida pelo texto e usa o padrão quando há empate", () => {
