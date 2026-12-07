@@ -69,6 +69,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   const [discussionError, setDiscussionError] = useState("");
   const discussionHeading = useRef<HTMLHeadingElement>(null);
   const discussionTrigger = useRef<HTMLButtonElement | null>(null);
+  const exploreDialog = useRef<HTMLDialogElement>(null);
+  const exploreButton = useRef<HTMLButtonElement>(null);
   const [pageSettings, setPageSettings] = useState<"profile" | "page" | null>(createPageRequest ? "page" : null);
   const { page: myPage, profile: myProfile, error: pageError, retry: retryIdentity } = identity;
   const [showFollowing, setShowFollowing] = useState(false);
@@ -98,7 +100,8 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   });
   if (feed === "recommended") interests.forEach(interest => params.append("interest", interest));
   const query = params.toString();
-  const showDiscovery = feed === "recommended" && !topic && !search && !searchText.trim() && !modelFilter && !projectFilter;
+  const filtersActive = feed !== "recommended" || Boolean(topic || searchText.trim() || modelFilter || projectFilter);
+  const showDiscovery = !filtersActive;
   const highlights = showDiscovery && !loading ? page.items.slice(0, 3) : [];
   const model = vehicle?.split(" · ")[0];
   const hasModelHighlights = highlights.some(post => post.matchesVehicle);
@@ -116,6 +119,15 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
     const trigger = discussionTrigger.current;
     discussionTrigger.current = null;
     if (trigger) requestAnimationFrame(() => trigger.focus());
+  }
+
+  function resetFilters() {
+    setFeed("recommended");
+    setTopic("");
+    setSearchText("");
+    setSearch("");
+    setModelFilter("");
+    setProjectFilter(undefined);
   }
 
   useEffect(() => {
@@ -331,15 +343,23 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   }
 
   return <section className="community" aria-label="Comunidade">
-    <div className="community-head">
-      <p>Converse sobre carros, compartilhe experiências e acompanhe os assuntos que você gosta.</p>
-      <div className="community-head-actions">
-        <button type="button" className="ghost-button" aria-expanded={Boolean(pageSettings)}
-          onClick={() => { setNotice(""); setPageSettings(value => value ? null : "profile"); }}>Perfil e página</button>
-        <button type="button" className="primary-button" aria-expanded={composer}
-          onClick={() => { setNotice(""); setComposerQuestion(null); if (!composer) closeDiscussion(); setComposer(value => !value); }}>
-          {composer ? "Fechar publicação" : "+ Publicar"}
+    <div className="community-toolbar" aria-label="Ações da Comunidade" role="group">
+      <button type="button" className={composer ? "ghost-button dialog-close" : "primary-button"} aria-expanded={composer}
+        aria-label={composer ? "Fechar publicação" : undefined}
+        onClick={() => { setNotice(""); setComposerQuestion(null); if (!composer) closeDiscussion(); setComposer(value => !value); }}>
+        {composer ? "×" : "+ Publicar"}
+      </button>
+      <div className="community-toolbar-actions">
+        <button ref={exploreButton} type="button" className="ghost-button" aria-haspopup="dialog" aria-controls="community-explore"
+          aria-label={filtersActive ? "Explorar, filtros ativos" : undefined} onClick={() => exploreDialog.current?.showModal()}>
+          Explorar{filtersActive && <span aria-hidden="true" className="community-filter-dot"/>}
         </button>
+        <CommunityInbox active={active} openedId={discussion?.commentId} projects={preferences?.projects}
+          onOpenProject={openProject} onOpen={target => {
+            discussionTrigger.current = null;
+            setDiscussionPost(null);
+            setDiscussion(target);
+          }}/>
       </div>
     </div>
     <div role="status" className="community-status">{notice}</div>
@@ -349,12 +369,9 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
       <button type="button" className="ghost-button" disabled={preferenceBusy} onClick={() => dismiss(dismissedPostId, false)}>Desfazer</button>
     </div>}
     <CommunityModerationStatus active={active} />
-    <CommunityInbox active={active} openedId={discussion?.commentId} onOpen={target => {
-      discussionTrigger.current = null;
-      setDiscussionPost(null);
-      setDiscussion(target);
-    }}/>
-    {pageSettings && (pageError ? <p className="panel community-error" role="status"><LocalizedError message={pageError} />{" "}
+    {pageSettings && <div className="community-settings-editor">
+      <button type="button" className="ghost-button dialog-close" aria-label="Fechar edição de perfil e página" onClick={() => setPageSettings(null)}>×</button>
+      {pageError ? <p className="panel community-error" role="status"><LocalizedError message={pageError} />{" "}
       <button type="button" className="ghost-button" onClick={retryIdentity}>Tentar novamente</button>
     </p> : myPage === undefined || !myProfile ? <p role="status">Carregando perfil e página…</p> : (
       <CommunityIdentitySettings key={pageSettings} initialIdentity={pageSettings} profile={myProfile} page={myPage} saveProfile={async draft => {
@@ -368,7 +385,7 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         setNotice(myPage ? "Página atualizada." : "Página criada. Escolha como quer assinar sua próxima publicação.");
         setRevision(value => value + 1);
       }} />
-    ))}
+    )}</div>}
     {composer && <div hidden={Boolean(discussion)}><CommunityComposer vehicle={vehicle} parts={parts} identity={identity}
       question={composerQuestion} onPublished={published} onOpenAnswer={postId => { setDiscussionPost(null); setDiscussion({ postId }); }}/></div>}
     {discussion && <section className="community-discussion" aria-labelledby="community-discussion">
@@ -388,96 +405,116 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
               setDiscussion(null);
             }}/>}
     </section>}
-    <div className="community-feed-content" hidden={Boolean(discussion)}>
-    {preferences?.projects.some(project => project.unread > 0) && <div className="panel community-project-notices" aria-label="Novidades dos projetos">
-      <strong>Novidades dos projetos</strong>
-      {preferences.projects.filter(project => project.unread > 0).map(project => <button key={project.id} type="button" className="ghost-button"
-        onClick={() => openProject(project)}>{project.title} · {project.unread} {project.unread === 1 ? "atualização" : "atualizações"}</button>)}
-    </div>}
-    {showDiscovery && <section className="panel community-discovery" aria-labelledby="community-discovery-heading">
-      <div className="community-discovery-heading">
-        <div>
-          <h2 id="community-discovery-heading">{model ? `Seu ${model} na comunidade` : "Encontre conversas sobre seu carro"}</h2>
-          <p>{!model ? "Cadastre seu modelo para encontrar dúvidas, relatos e projetos de outros donos."
-            : hasModelHighlights ? "As conversas sobre seu modelo aparecem primeiro."
-            : "Explore os assuntos de que você gosta enquanto chegam conversas sobre seu modelo."}</p>
+    <dialog ref={exploreDialog} id="community-explore" className="community-sheet" aria-labelledby="community-explore-title">
+      <div className="community-sheet-content">
+        <header className="community-sheet-header">
+          <h2 id="community-explore-title">Explorar a Comunidade</h2>
+          <button type="button" className="ghost-button dialog-close" aria-label="Fechar Explorar" onClick={() => exploreDialog.current?.close()}>×</button>
+        </header>
+        <form onSubmit={event => { event.preventDefault(); setSearch(searchText.trim()); closeDiscussion(); exploreDialog.current?.close(); }}>
+          <label className="community-search">Buscar na comunidade
+            <input type="search" maxLength={100} placeholder="Modelo, peça ou assunto" value={searchText}
+              onChange={event => setSearchText(event.target.value)}/>
+          </label>
+        </form>
+        <div className="community-filters">
+          <div className="community-switch" role="group" aria-label="Publicações">
+            {feedTabs.map(tab => <button key={tab.id} type="button" aria-pressed={feed === tab.id}
+              onClick={() => { setFeed(tab.id); setProjectFilter(undefined); }}>{tab.label}</button>)}
+          </div>
+          <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic | "")}>
+            <option value="">Todos os assuntos</option>
+            {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select></label>
         </div>
-        {!model && <button type="button" className="ghost-button" onClick={onOpenGarage}>Cadastrar meu carro</button>}
-      </div>
-      <details className="community-interests">
-        <summary>Escolher assuntos{interests.length > 0 && ` (${interests.length})`}</summary>
-        <div role="group" aria-label="Assuntos que quero ver">
-          {communityTopics.map(item => <button key={item.id} type="button" className="ghost-button"
-            aria-pressed={interests.includes(item.id)} onClick={() => toggleInterest(item.id)}>{item.label}</button>)}
-        </div>
-      </details>
-      {highlights.length > 0 && <ul className="community-discovery-posts" aria-label="Publicações em destaque">
-        {highlights.map(post => <li key={post.id}>
-          <button type="button" onClick={event => {
-            discussionTrigger.current = event.currentTarget;
-            setDiscussionPost(null);
-            setDiscussion({ postId: post.id });
+        {modelFilter && feed !== "solved" && <div className="community-head-actions"><strong>Modelo · {modelFilter}</strong>
+          <button type="button" className="ghost-button" onClick={() => setModelFilter("")}>Limpar modelo</button>
+        </div>}
+        {feed === "solved" && <form key={modelFilter} className="community-model-form" onSubmit={event => {
+          event.preventDefault();
+          setModelFilter(String(new FormData(event.currentTarget).get("model") ?? "").trim());
+        }}>
+          <label>Filtrar dúvidas por modelo<input name="model" defaultValue={modelFilter} maxLength={110} placeholder="Ex.: Audi A3"/></label>
+          <button className="ghost-button">Aplicar filtro</button>
+        </form>}
+        <details className="community-explore-section">
+          <summary>{model ? `Para o seu ${model}` : "Encontre conversas sobre seu carro"}</summary>
+          <section className="community-discovery" aria-label="Recomendações para seu carro">
+            <div className="community-discovery-heading">
+              {!model ? <><p>Cadastre seu modelo para encontrar dúvidas, relatos e projetos de outros donos.</p>
+                <button type="button" className="ghost-button" onClick={() => { exploreDialog.current?.close(); onOpenGarage(); }}>Cadastrar meu carro</button></>
+                : <p>{hasModelHighlights ? "As conversas sobre seu modelo aparecem primeiro no Para você."
+                  : "Escolha assuntos de que gosta para personalizar o Para você."}</p>}
+            </div>
+            {highlights.length > 0 && <ul className="community-discovery-posts" aria-label="Publicações em destaque">
+              {highlights.map(post => <li key={post.id}>
+                <button type="button" onClick={() => {
+                  exploreDialog.current?.close();
+                  discussionTrigger.current = exploreButton.current;
+                  setDiscussionPost(null);
+                  setDiscussion({ postId: post.id });
+                }}>
+                  <small>{topicLabel(post.topic)}{post.matchesVehicle && " · Seu modelo"}</small>
+                  <strong>{post.body.trim() || `Foto de ${post.author}`}</strong>
+                </button>
+              </li>)}
+            </ul>}
+          </section>
+        </details>
+        <details className="community-interests community-explore-section">
+          <summary>Escolher assuntos{interests.length > 0 && ` (${interests.length})`}</summary>
+          <div role="group" aria-label="Assuntos que quero ver">
+            {communityTopics.map(item => <button key={item.id} type="button" className="ghost-button"
+              aria-pressed={interests.includes(item.id)} onClick={() => toggleInterest(item.id)}>{item.label}</button>)}
+          </div>
+        </details>
+        <details className="community-models community-explore-section">
+          <summary>Modelos que acompanho{Boolean(preferences?.models.length) && ` (${preferences?.models.length})`}</summary>
+          <p className="community-recommendation-note">O Para você usa os modelos e projetos que você acompanha, curtidas, itens salvos e o que você marca como sem interesse.</p>
+          <form className="community-model-form" onSubmit={async event => {
+            event.preventDefault();
+            if (await changePreference({ kind: "model", label: modelDraft, active: true })) setModelDraft("");
           }}>
-            <small>{topicLabel(post.topic)}{post.matchesVehicle && " · Seu modelo"}</small>
-            <strong>{post.body.trim() || `Foto de ${post.author}`}</strong>
-          </button>
-        </li>)}
-      </ul>}
-    </section>}
-    <details className="panel community-models">
-      <summary>Modelos que acompanho{Boolean(preferences?.models.length) && ` (${preferences?.models.length})`}</summary>
-      <p className="community-recommendation-note">O Para você usa os modelos e projetos que você acompanha, curtidas, itens salvos e o que você marca como sem interesse.</p>
-      <form className="community-model-form" onSubmit={async event => {
-        event.preventDefault();
-        if (await changePreference({ kind: "model", label: modelDraft, active: true })) setModelDraft("");
-      }}>
-        <label>Marca e modelo<input value={modelDraft} onChange={event => setModelDraft(event.target.value)} maxLength={110} placeholder="Ex.: Honda Civic" required/></label>
-        <button className="primary-button" disabled={preferenceBusy || modelDraft.trim().length < 2}>Acompanhar modelo</button>
-      </form>
-      {preferences?.models.map(item => <div className="community-head-actions" key={item.key}>
-        <button type="button" className="ghost-button" onClick={() => { setProjectFilter(undefined); setModelFilter(item.label); setSearchText(""); setSearch(""); setTopic(""); }}>
-          Ver publicações de {item.label}
-        </button>
-        <button type="button" className="ghost-button" aria-label={`Deixar de acompanhar ${item.label}`} disabled={preferenceBusy}
-          onClick={() => changePreference({ kind: "model", label: item.label, active: false })}>Remover</button>
-      </div>)}
-    </details>
+            <label>Marca e modelo<input value={modelDraft} onChange={event => setModelDraft(event.target.value)} maxLength={110} placeholder="Ex.: Honda Civic" required/></label>
+            <button className="primary-button" disabled={preferenceBusy || modelDraft.trim().length < 2}>Acompanhar modelo</button>
+          </form>
+          {preferences?.models.map(item => <div className="community-head-actions" key={item.key}>
+            <button type="button" className="ghost-button" onClick={() => {
+              setProjectFilter(undefined); setModelFilter(item.label); setSearchText(""); setSearch(""); setTopic("");
+              closeDiscussion(); exploreDialog.current?.close();
+            }}>
+              Ver publicações de {item.label}
+            </button>
+            <button type="button" className="ghost-button" aria-label={`Deixar de acompanhar ${item.label}`} disabled={preferenceBusy}
+              onClick={() => changePreference({ kind: "model", label: item.label, active: false })}>Remover</button>
+          </div>)}
+        </details>
+        {feed === "following" && preferences?.projects.length ? <div className="community-head-actions" aria-label="Projetos acompanhados">
+          {preferences.projects.map(project => <button key={project.id} type="button" className="ghost-button"
+            onClick={() => { exploreDialog.current?.close(); openProject(project); }}>{project.title}</button>)}
+        </div> : null}
+        {feed === "following" && <div className="community-follow-settings">
+          <button type="button" className="ghost-button" aria-expanded={showFollowing}
+            onClick={() => setShowFollowing(value => !value)}>{showFollowing ? "Fechar lista" : "Gerenciar quem sigo"}</button>
+          {showFollowing && <CommunityFollowingList revision={followRevision} busy={followBusy || moreBusy}
+            onUnfollow={id => changeFollow(id)}/>}
+        </div>}
+        <button type="button" className="ghost-button community-explore-profile" onClick={() => {
+          exploreDialog.current?.close(); closeDiscussion(); setNotice(""); setPageSettings("profile");
+          requestAnimationFrame(() => document.getElementById("community-identity-settings")?.focus());
+        }}>Perfil e página</button>
+        <footer className="community-sheet-footer">
+          {filtersActive && <button type="button" className="ghost-button" onClick={resetFilters}>Limpar filtros</button>}
+          <button type="button" className="primary-button" onClick={() => {
+            setSearch(searchText.trim()); exploreDialog.current?.close(); closeDiscussion();
+          }}>Ver publicações</button>
+        </footer>
+      </div>
+    </dialog>
+    <div className="community-feed-content" hidden={Boolean(discussion)}>
     {projectFilter && <div className="community-head-actions">
       <h2 id="community-project-feed" tabIndex={-1}>{projectFilter.title}</h2>
-      <button type="button" className="ghost-button" onClick={() => setProjectFilter(undefined)}>Ver feed completo</button>
-    </div>}
-    {modelFilter && <div className="community-head-actions"><strong>Modelo · {modelFilter}</strong>
-      <button type="button" className="ghost-button" onClick={() => setModelFilter("")}>Limpar modelo</button>
-    </div>}
-    <label className="community-search">Buscar na comunidade
-      <input type="search" maxLength={100} placeholder="Modelo, peça ou assunto" value={searchText}
-        onChange={event => setSearchText(event.target.value)}/>
-    </label>
-    <div className="community-filters">
-      <div className="community-switch" role="group" aria-label="Publicações">
-        {feedTabs.map(tab => <button key={tab.id} type="button" aria-pressed={feed === tab.id}
-          onClick={() => { setFeed(tab.id); setProjectFilter(undefined); }}>{tab.label}</button>)}
-      </div>
-      <label>Assunto<select value={topic} onChange={event => setTopic(event.target.value as CommunityTopic | "")}>
-        <option value="">Todos os assuntos</option>
-        {communityTopics.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-      </select></label>
-    </div>
-    {feed === "solved" && <form className="community-model-form" onSubmit={event => {
-      event.preventDefault();
-      setModelFilter(String(new FormData(event.currentTarget).get("model") ?? "").trim());
-    }}>
-      <label>Filtrar dúvidas por modelo<input name="model" maxLength={110} placeholder="Ex.: Audi A3"/></label>
-      <button className="ghost-button">Aplicar filtro</button>
-    </form>}
-    {feed === "following" && preferences?.projects.length ? <div className="community-head-actions" aria-label="Projetos acompanhados">
-      {preferences.projects.map(project => <button key={project.id} type="button" className="ghost-button" onClick={() => openProject(project)}>{project.title}</button>)}
-    </div> : null}
-    {feed === "following" && <div className="community-follow-settings">
-      <button type="button" className="ghost-button" aria-expanded={showFollowing}
-        onClick={() => setShowFollowing(value => !value)}>{showFollowing ? "Fechar lista" : "Gerenciar quem sigo"}</button>
-      {showFollowing && <CommunityFollowingList revision={followRevision} busy={followBusy || moreBusy}
-        onUnfollow={id => changeFollow(id)}/>}
+      <button type="button" className="ghost-button" onClick={resetFilters}>Voltar ao Para você</button>
     </div>}
     {loading && <p className="panel community-empty" role="status">Carregando a comunidade…</p>}
     {error && <p className="panel community-error" role="status"><LocalizedError message={error} />{" "}
@@ -491,9 +528,11 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
         : search || modelFilter ? "Tente outro termo ou altere os filtros." : feed === "saved" ? "As publicações que você salvar aparecem aqui."
         : feed === "following" ? (topic ? "Escolha outro assunto para ver mais publicações." : "Encontre pessoas e páginas em Para você e toque em Seguir.")
         : topic ? "Escolha outro assunto ou publique para começar." : "Compartilhe algo sobre carros para começar a conversa."}</p>
+      {showDiscovery ? (!model && <button className="ghost-button" type="button" onClick={onOpenGarage}>Cadastrar meu carro</button>)
+        : <button type="button" className="ghost-button" onClick={resetFilters}>Voltar ao Para você</button>}
     </div>}
     <div className="community-posts">
-      {page.items.slice(highlights.length).map(post => <CommunityCard key={post.id} post={post}
+      {page.items.map(post => <CommunityCard key={post.id} post={post}
         {...projectActions(post)}
         followBusy={followBusy || moreBusy} onFollow={() => changeFollow(post.followId, post)}
         onUpdate={changes => updatePost(post.id, changes)}
@@ -506,10 +545,12 @@ export function Community({ active, vehicle, parts, question, initialDiscussion,
   </section>;
 }
 
-function CommunityInbox({ active, openedId, onOpen }: {
-  active: boolean; openedId?: string; onOpen: (discussion: CommunityDiscussion) => void;
+function CommunityInbox({ active, openedId, projects, onOpenProject, onOpen }: {
+  active: boolean; openedId?: string; projects?: CommunityPreferences["projects"];
+  onOpenProject: (project: { id: string; title: string }) => void; onOpen: (discussion: CommunityDiscussion) => void;
 }) {
   const [inbox, setInbox] = useState<{ items: CommunityReplyNotice[]; unread: number }>();
+  const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -556,31 +597,51 @@ function CommunityInbox({ active, openedId, onOpen }: {
     }
   }
 
-  return <details className="panel community-inbox" open={open} onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Avisos de respostas{Boolean(inbox?.unread) && <span> ({inbox?.unread})</span>}</summary>
-    {open && <>
-      {error && <p className="community-error" role="status"><LocalizedError message={error} />{" "}
-        <button type="button" className="ghost-button" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button>
-      </p>}
-      {!inbox && !error && <p role="status">Carregando avisos…</p>}
-      {inbox?.items.length === 0 && <p>As respostas às suas publicações aparecem aqui.</p>}
-      {Boolean(inbox?.unread) && <button type="button" className="ghost-button" disabled={busy}
-        onClick={markAll}>Marcar todos como lidos</button>}
-      {inbox && inbox.items.length > 0 && <ul>
-        {inbox.items.map(item => <li key={item.commentId}>
-          <button type="button" className="community-notice" onClick={() => {
-            setOpen(false);
-            onOpen({ postId: item.postId, commentId: item.commentId });
-          }}>
-            <strong>{item.author} respondeu{item.read ? "" : " · Novo"}</strong>
-            <span>{item.body}</span>
-            <small>{dateText(item.createdAt)}</small>
-          </button>
-        </li>)}
-      </ul>}
-      <PushControls kind="community"/>
-    </>}
-  </details>;
+  const newProjects = projects?.filter(project => project.unread > 0) ?? [];
+  const unread = (inbox?.unread ?? 0) + newProjects.reduce((total, project) => total + project.unread, 0);
+
+  return <>
+    <button type="button" className="ghost-button" aria-haspopup="dialog" aria-controls="community-activity"
+      aria-label={unread ? `Atividade, ${unread} ${unread === 1 ? "novo aviso" : "novos avisos"}` : undefined}
+      onClick={() => { dialog.current?.showModal(); setOpen(true); }}>
+      Atividade{unread > 0 && <span className="community-activity-count" aria-hidden="true">{unread > 99 ? "99+" : unread}</span>}
+    </button>
+    <dialog id="community-activity" className="community-sheet" ref={dialog} onClose={() => setOpen(false)} aria-labelledby="community-activity-title">
+      <div className="community-sheet-content community-inbox">
+        <header className="community-sheet-header">
+          <h2 id="community-activity-title">Atividade</h2>
+          <button type="button" className="ghost-button dialog-close" aria-label="Fechar Atividade" onClick={() => dialog.current?.close()}>×</button>
+        </header>
+        {newProjects.length > 0 && <section className="community-project-notices" aria-label="Novidades dos projetos">
+          <strong>Novidades dos projetos</strong>
+          {newProjects.map(project => <button key={project.id} type="button" className="ghost-button" onClick={() => {
+            dialog.current?.close(); onOpenProject(project);
+          }}>{project.title} · {project.unread} {project.unread === 1 ? "atualização" : "atualizações"}</button>)}
+        </section>}
+        <strong>Respostas às suas publicações</strong>
+        {error && <p className="community-error" role="status"><LocalizedError message={error} />{" "}
+          <button type="button" className="ghost-button" onClick={() => setRevision(value => value + 1)}>Tentar novamente</button>
+        </p>}
+        {!inbox && !error && <p role="status">Carregando avisos…</p>}
+        {inbox?.items.length === 0 && <p>Nenhuma resposta por enquanto.</p>}
+        {Boolean(inbox?.unread) && <button type="button" className="ghost-button" disabled={busy}
+          onClick={markAll}>Marcar todos como lidos</button>}
+        {inbox && inbox.items.length > 0 && <ul>
+          {inbox.items.map(item => <li key={item.commentId}>
+            <button type="button" className="community-notice" onClick={() => {
+              dialog.current?.close();
+              onOpen({ postId: item.postId, commentId: item.commentId });
+            }}>
+              <strong>{item.author} respondeu{item.read ? "" : " · Novo"}</strong>
+              <span>{item.body}</span>
+              <small>{dateText(item.createdAt)}</small>
+            </button>
+          </li>)}
+        </ul>}
+        {open && <PushControls kind="community"/>}
+      </div>
+    </dialog>
+  </>;
 }
 
 function CommunityFollowingList({ revision, busy, onUnfollow }: {
@@ -774,6 +835,7 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
   const [count, setCount] = useState(post.comments);
   const [shareUrl, setShareUrl] = useState("");
   const [copyState, setCopyState] = useState<"idle" | "copied" | "manual">("idle");
+  const postMenu = useRef<HTMLDetailsElement>(null);
   const shareOptionsId = `share-options-${post.id}`;
 
   function toggleShare() {
@@ -865,6 +927,20 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
           aria-label={`Seguir ${post.author}`} aria-pressed={Boolean(post.followId)}
           title={post.followId ? "Deixar de seguir" : undefined}
           disabled={followBusy} onClick={toggleFollow}>{post.followId ? "Seguindo" : "Seguir"}</button>}
+        <details ref={postMenu} className="community-post-menu" onBlur={event => {
+          const menu = event.currentTarget;
+          if (!menu.contains(event.relatedTarget) && !menu.querySelector("dialog[open]")) menu.open = false;
+        }}>
+          <summary aria-label="Mais opções da publicação" title="Mais opções"><span aria-hidden="true">⋯</span></summary>
+          <div className="community-post-options">
+            {post.own ? <button type="button" className="ghost-button community-delete" disabled={busy} onClick={remove}>Excluir publicação</button>
+              : <ReportContent type="post" id={post.id} />}
+            {onDismiss && <button type="button" className="ghost-button" disabled={preferenceBusy} onClick={() => {
+              if (postMenu.current) postMenu.current.open = false;
+              onDismiss();
+            }}>Não tenho interesse</button>}
+          </div>
+        </details>
       </div>
     </header>
     {post.project && <div className="community-head-actions community-project-link">
@@ -900,9 +976,6 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
       </button>
       <button type="button" aria-pressed={post.saved} disabled={busy} onClick={() => react("save")}>{post.saved ? "Salva" : "Salvar"}</button>
       <button type="button" aria-expanded={Boolean(shareUrl)} aria-controls={shareOptionsId} onClick={toggleShare}>Compartilhar</button>
-      {post.own && <button type="button" className="community-delete" disabled={busy} onClick={remove}>Excluir</button>}
-      {!post.own && <ReportContent type="post" id={post.id} />}
-      {onDismiss && <button type="button" disabled={preferenceBusy} onClick={onDismiss}>Não tenho interesse</button>}
     </div>
     <div id={shareOptionsId} className="community-share-options" hidden={!shareUrl}>
       {shareUrl && <>

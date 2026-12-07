@@ -711,9 +711,9 @@ export default function DashboardPage() {
       <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>
     </aside>
     <main className="main-content">
-      <header className="topbar">
+      <header className={`topbar${view === "comunidade" ? " community-topbar" : ""}`}>
         <div>
-          <p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p>
+          {view !== "comunidade" && <p className="eyebrow">{new Date().toLocaleDateString("pt-BR",{weekday:"long",day:"2-digit",month:"long"}).toUpperCase()}</p>}
           <h1 id="titulo-do-painel" tabIndex={-1}>{dashboardTitles[view]}</h1>
         </div>
         <div className="topbar-actions">
@@ -721,7 +721,7 @@ export default function DashboardPage() {
             onClick={() => openView("manutencoes", "alertas-servicos")}>
             ♢{alerts.length > 0 && <b>{alerts.length}</b>}
           </button>
-          <span className="cloud-badge">● Sincronizado</span>
+          {view !== "comunidade" && <span className="cloud-badge">● Sincronizado</span>}
           {view === "garagem" && <button type="button" className="notification-button garage-settings-button"
             aria-label="Abrir configurações" aria-haspopup="dialog" aria-controls="garage-settings-dialog" title="Configurações"
             onClick={() => settingsDialog.current?.showModal()}>
