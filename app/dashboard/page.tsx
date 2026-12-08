@@ -1183,14 +1183,17 @@ function DashboardNavigation({ view, alertCount, onSelect, mobile = false }: {
   view: DashboardView; alertCount: number; onSelect: (view: DashboardView) => void; mobile?: boolean;
 }) {
   return <nav className={mobile ? "mobile-nav" : undefined} aria-label="Navegação do MyCar">
-    {dashboardTabs.map(({ id, icon, label, desktop }) => (
-      <button key={id} type="button" className={view === id ? "active" : ""} aria-current={view === id ? "page" : undefined}
-        onClick={() => onSelect(id)}>
-        <span aria-hidden="true">{icon}</span>{mobile ? label : desktop}
-        {id === "manutencoes" && alertCount > 0 && <b className={mobile ? undefined : "nav-count"}
-          aria-label={`${alertCount} alertas de manutenção`}>{alertCount}</b>}
-      </button>
-    ))}
+    {dashboardTabs.map(({ id, icon, label, desktop }) => {
+      const alertsLabel = id === "manutencoes" && alertCount > 0
+        ? `${alertCount} ${alertCount === 1 ? "alerta" : "alertas"} de manutenção` : "";
+      const accessibleLabel = mobile ? [label, alertsLabel].filter(Boolean).join(", ") : undefined;
+      return <button key={id} type="button" className={view === id ? "active" : ""}
+        aria-label={accessibleLabel} aria-current={view === id ? "page" : undefined} onClick={() => onSelect(id)}>
+        <span aria-hidden="true">{icon}</span>{!mobile && desktop}
+        {alertsLabel && <b className={mobile ? undefined : "nav-count"} aria-hidden={mobile || undefined}
+          aria-label={mobile ? undefined : alertsLabel}>{alertCount}</b>}
+      </button>;
+    })}
   </nav>;
 }
 
