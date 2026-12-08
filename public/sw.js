@@ -1,12 +1,14 @@
-const CACHE_NAME = "mycar-static-v1";
+const CACHE_NAME = "mycar-static-v2";
 const OFFLINE_URL = "/offline.html";
+const ICON_URL = "/icons/icon-192.png?v=garagem";
+const BADGE_URL = "/icons/badge-96.png?v=garagem";
 const PUBLIC_ASSETS = [
   OFFLINE_URL,
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/icon-maskable-512.png",
-  "/icons/apple-touch-icon.png",
-  "/icons/badge-96.png",
+  ICON_URL,
+  "/icons/icon-512.png?v=garagem",
+  "/icons/icon-maskable-512.png?v=garagem",
+  "/icons/apple-touch-icon.png?v=garagem",
+  BADGE_URL,
 ];
 
 self.addEventListener("install", (event) => {
@@ -47,8 +49,8 @@ self.addEventListener("push", (event) => {
   const data = event.data?.json() || {};
   event.waitUntil(self.registration.showNotification(data.title || "MyCar", {
     body: data.body || "Há um lembrete no MyCar.",
-    icon: "/icons/icon-192.png",
-    badge: "/icons/badge-96.png",
+    icon: ICON_URL,
+    badge: BADGE_URL,
     tag: data.tag || "mycar-maintenance",
     data: { url: data.url },
   }));

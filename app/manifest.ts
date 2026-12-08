@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { myCarIcons } from "@/lib/mycar-icons";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -14,12 +15,12 @@ export default function manifest(): MetadataRoute.Manifest {
     lang: "pt-BR",
     categories: ["automotive", "utilities", "productivity"],
     icons: [
-      { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+      { src: myCarIcons.small, sizes: "192x192", type: "image/png", purpose: "any" },
+      { src: myCarIcons.large, sizes: "512x512", type: "image/png", purpose: "any" },
+      { src: myCarIcons.maskable, sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Abrir minha garagem", short_name: "Garagem", url: "/dashboard?view=garagem", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
+      { name: "Abrir minha garagem", short_name: "Garagem", url: "/dashboard?view=garagem", icons: [{ src: myCarIcons.small, sizes: "192x192" }] },
     ],
   };
 }

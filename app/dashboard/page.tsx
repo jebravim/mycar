@@ -11,6 +11,7 @@ import { isEngineOilService, maintenanceDate } from "@/lib/maintenance-completio
 import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
+import { MyCarMark } from "@/app/mycar-mark";
 import { PublishingIdentitySwitch, usePublishingIdentity } from "@/app/community-identities";
 import { GarageVisibilitySettings } from "@/app/garage-visibility";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
@@ -746,7 +747,7 @@ export default function DashboardPage() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand dashboard-brand" onClick={() => openView(defaultView)}><span className="brand-icon">M</span><span><b>MyCar</b></span></button>
+      <button className="brand dashboard-brand" onClick={() => openView(defaultView)}><MyCarMark/><span><b>MyCar</b></span></button>
       <DashboardNavigation view={view} alertCount={alerts.length} onSelect={openView}/>
       <div className="secure-note"><strong>✓ Seus dados estão seguros</strong><small>Sincronizados com sua conta.</small></div>
       <button className="signout" disabled={signingOut} onClick={signOut}>{signingOut ? "Saindo…" : "Sair da conta"}</button>

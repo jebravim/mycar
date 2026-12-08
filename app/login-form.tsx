@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth/client";
 import { authFailureKey, authFeedbackText, type AuthFeedback } from "@/lib/auth-feedback";
 import { useErrorLanguage } from "./use-error-language";
 import { LegalAgreement, type AgreementDocuments } from "@/app/legal-agreement";
+import { MyCarMark } from "./mycar-mark";
 import { legalAcceptanceFields, validLegalAcceptance, type LegalVersions } from "@/lib/privacy";
 
 type Mode = "signin" | "signup" | "verify" | "forgot" | "reset";
@@ -170,7 +171,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
   return (
     <main className="login-page">
       <section className="login-showcase">
-        <div className="login-brand"><span className="brand-icon">M</span><span><b>MyCar</b></span></div>
+        <div className="login-brand"><MyCarMark/><span><b>MyCar</b></span></div>
         <div className="login-copy">
           <span className="login-kicker">SUA GARAGEM, ORGANIZADA</span>
           <h1>Cuide do seu carro sem depender da memória.</h1>
@@ -181,7 +182,7 @@ export default function LoginForm({ destination, verificationEmail, resetToken, 
       </section>
       <section className="login-panel">
         <div className="login-box">
-          <span className="mobile-logo"><b>MyCar</b></span>
+          <span className="mobile-logo"><MyCarMark/><b>MyCar</b></span>
           <h2>{blocked ? (access === "banned" ? "Conta bloqueada" : "Sessão encerrada") : titles[mode]}</h2>
           {sharedPost && showAuthTabs && !blocked && <p className="login-subtitle">Entre ou crie uma conta para abrir a publicação compartilhada.</p>}
           {blocked ? (

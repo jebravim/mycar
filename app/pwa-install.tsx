@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { myCarIcons } from "@/lib/mycar-icons";
 
 type InstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -54,7 +55,7 @@ export function PwaInstall() {
 
   return (
     <aside className="install-card" aria-label="Instalar MyCar">
-      <img src="/icons/icon-192.png" alt="" width="48" height="48"/>
+      <img src={myCarIcons.small} alt="" width="48" height="48"/>
       <div>
         <strong>Instale o MyCar</strong>
         <p>{isIOS ? "No iPhone: toque em Compartilhar e depois em “Adicionar à Tela de Início”." : "Use como um aplicativo no seu celular, com acesso rápido pela tela inicial."}</p>
