@@ -12,6 +12,7 @@ import { PushControls, removeDevicePush } from "@/app/push-controls";
 import { MotulPicker, type MotulVehicleSelection } from "@/app/motul-picker";
 import { Community } from "@/app/community";
 import { PublishingIdentitySwitch, usePublishingIdentity } from "@/app/community-identities";
+import { GarageVisibilitySettings } from "@/app/garage-visibility";
 import { ServicePartPicker, ServiceReceipts } from "@/app/service-details";
 import { ThemeToggle } from "@/app/theme-toggle";
 import { WorkshopSheetDialog } from "@/app/workshop-sheet";
@@ -1076,6 +1077,7 @@ export default function DashboardPage() {
           setCreatePageRequest(value => value + 1);
           openView("comunidade");
         }}/>
+        <GarageVisibilitySettings parts={data.parts.map(({ id, name, owned }) => ({ id, name, owned: Boolean(owned) }))}/>
         <ThemeToggle/>
         {data.account && <AccountSettings {...data.account} />}
         <button type="button" className="ghost-button garage-settings-sign-out" disabled={signingOut} onClick={signOut}>

@@ -930,7 +930,8 @@ function CommunityCard({ post, openComments, focusedComment, followBusy, onFollo
       <div className="community-author">
         <span aria-hidden="true">{Array.from(post.author)[0]?.toUpperCase()}</span>
         <div>
-          {post.authorInfo ? <CommunityAuthorCard name={post.author} info={post.authorInfo} /> : <strong>{post.author}</strong>}
+          {post.authorInfo ? <CommunityAuthorCard name={post.author} info={post.authorInfo}
+            garagePostId={post.authorKind === "person" ? post.id : undefined}/> : <strong>{post.author}</strong>}
           <time dateTime={post.createdAt}>
             {post.authorInfo && post.authorInfo.mode !== "personal"
               ? [identityLabels[post.authorInfo.mode], identityCategoryLabel(post.authorInfo.mode, post.authorInfo.category)].filter(Boolean).join(" · ") + " · "

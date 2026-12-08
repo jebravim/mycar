@@ -624,6 +624,20 @@
 .settings-identity-options button[aria-pressed="true"] { border: 1px solid currentColor; }
 .settings-identity-options button span { min-width: 0; }
 .settings-identity-announcement { clip-path: inset(50%); overflow: hidden; position: absolute; width: 1px; height: 1px; }
+.garage-sharing-settings { padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; }
+.garage-sharing-settings summary { cursor: pointer; font-weight: 750; }
+.garage-sharing-form, .shared-garage { display: grid; gap: 10px; margin-top: 12px; }
+.garage-sharing-form p, .shared-garage p, .shared-garage h3, .shared-garage h4 { margin: 0; }
+.garage-sharing-form > p, .shared-garage > p { font-size: .86rem; color: var(--muted); }
+.garage-sharing-form fieldset { min-width: 0; padding: 5px 9px; border: 1px solid var(--line); border-radius: 9px; }
+.garage-sharing-form legend { font-weight: 750; }
+.garage-sharing-form label { display: flex; align-items: center; gap: 8px; min-height: 42px; overflow-wrap: anywhere; }
+.garage-sharing-form input[type="checkbox"] { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; accent-color: #477124; }
+.garage-sharing-parts { max-height: 260px; overflow: auto; overscroll-behavior: contain; }
+.garage-sharing-group { padding: 4px 0; }
+.shared-garage { border-top: 1px solid var(--line); padding-top: 12px; overflow-wrap: anywhere; }
+.shared-garage-photo { width: 100%; max-height: 250px; aspect-ratio: 4 / 3; object-fit: contain; background: var(--soft); border-radius: 12px; }
+.shared-garage-list ul { margin: 4px 0 0; padding-inline-start: 20px; }
 .community-publishing-as { margin: 0; color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
 .settings-theme-toggle {
   display: flex;

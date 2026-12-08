@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { LocalizedError } from "@/app/localized-error";
+import { SharedGaragePreview } from "./garage-visibility";
 import {
   identityCategoryLabel, identityLabels, pageCategories, professionalCategories,
   type CommunityAuthorInfo, type CommunityPageIdentity, type CommunityProfile, type IdentityCategory, type IdentityDetails, type IdentityMode,
@@ -173,15 +174,19 @@ function IdentityForm({ heading, initial, onSave }: {
   </form>;
 }
 
-export function CommunityAuthorCard({ name, info }: { name: string; info: CommunityAuthorInfo }) {
+export function CommunityAuthorCard({ name, info, garagePostId }: { name: string; info: CommunityAuthorInfo; garagePostId?: string }) {
   const details = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const title = useId();
   const category = identityCategoryLabel(info.mode, info.category);
   return <>
-    <button type="button" className="community-author-name" aria-haspopup="dialog" onClick={() => details.current?.showModal()}>
+    <button type="button" className="community-author-name" aria-haspopup="dialog" onClick={() => {
+      details.current?.showModal();
+      setOpen(true);
+    }}>
       {name}
     </button>
-    <dialog className="management-dialog" aria-labelledby={title} ref={details}>
+    <dialog className="management-dialog" aria-labelledby={title} ref={details} onClose={() => setOpen(false)}>
       <div className="management-item">
         <div className="identity-dialog-header">
           <h2 id={title}>{name}</h2>
@@ -192,6 +197,7 @@ export function CommunityAuthorCard({ name, info }: { name: string; info: Commun
         {info.city && <p>{info.city}</p>}
         {info.bio && <p className="community-identity-bio">{info.bio}</p>}
         {info.contactUrl && <a href={info.contactUrl} target="_blank" rel="nofollow ugc noopener noreferrer">Abrir contato público ↗</a>}
+        {open && garagePostId && <SharedGaragePreview postId={garagePostId}/>}
       </div>
     </dialog>
   </>;
