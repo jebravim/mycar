@@ -8,3 +8,5 @@ outputs/
 next-env.d.ts
 *.tsbuildinfo
 .openai/
+dist/
+AGENTS.md
