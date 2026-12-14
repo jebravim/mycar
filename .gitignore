@@ -7,6 +7,4 @@ outputs/
 *.tar.gz
 next-env.d.ts
 *.tsbuildinfo
-
-.vercel
-.env*
+.openai/
